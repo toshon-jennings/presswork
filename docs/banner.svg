@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+  <title id="title">Presswork</title>
+  <desc id="desc">Desktop publishing for the post-Publisher era</desc>
+
+  <rect width="1200" height="320" fill="#f1ece1"/>
+  <rect x="0" y="0" width="1200" height="6" fill="#c2571f"/>
+  <rect x="48" y="44" width="1104" height="232" fill="none" stroke="#e2d8c7"/>
+
+  <g transform="translate(878 88) rotate(3)">
+    <rect width="236" height="168" rx="2" fill="#fbf8f2" stroke="#d3c6b0"/>
+    <rect x="24" y="24" width="188" height="11" fill="#24211b" opacity="0.88"/>
+    <rect x="24" y="47" width="124" height="6" fill="#7d7263" opacity="0.5"/>
+    <rect x="24" y="61" width="154" height="6" fill="#7d7263" opacity="0.36"/>
+    <rect x="24" y="75" width="142" height="6" fill="#7d7263" opacity="0.36"/>
+    <rect x="24" y="100" width="88" height="40" fill="#c2571f" opacity="0.92"/>
+    <rect x="122" y="100" width="90" height="40" fill="#e2d8c7"/>
+    <rect x="24" y="152" width="188" height="3" fill="#d3c6b0"/>
+  </g>
+
+  <text x="88" y="152" font-family="Georgia, 'Times New Roman', serif" font-size="84" font-weight="700" letter-spacing="-1.5" fill="#24211b">Presswork</text>
+  <rect x="90" y="174" width="74" height="4" fill="#c2571f"/>
+  <text x="90" y="214" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24" fill="#7d7263">Desktop publishing for the post-Publisher era</text>
+  <text x="90" y="250" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" letter-spacing="2.6" fill="#a29684">OPEN .PUB · EDIT · EXPORT PDF</text>
+</svg>
