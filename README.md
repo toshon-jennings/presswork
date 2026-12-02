@@ -1,5 +1,3 @@
-# Presswork
-
 <p align="center">
   <img src="docs/banner.svg" alt="Presswork — desktop publishing for the post-Publisher era" width="100%">
 </p>
@@ -24,7 +22,7 @@ No install. No account. No upload.
 
 ## At a glance
 
-| | |
+| Area | Details |
 | --- | --- |
 | **Opens** | `.pub` / `.puz` (Publisher 2002–2019), `.presswork` projects |
 | **Edits** | Multi-page layouts, rich text, pictures, shapes, page setup |
@@ -33,6 +31,8 @@ No install. No account. No upload.
 | **Built with** | React 19, TypeScript, Vite 7, jsPDF, html2canvas |
 
 ## The editor
+
+![The Presswork editor showing a two-page newsletter: ribbon, page thumbnails, the layout canvas and the page inspector](docs/editor.png)
 
 - **Pages and layout** — multiple pages, page size and orientation, margins, background colour, guides, zoom to fit.
 - **Rich text** — font family and size, colour, bold/italic/underline, alignment, justification, line height, letter spacing, columns, vertical alignment.
@@ -50,7 +50,7 @@ What happens to a real Publisher file today:
 
 \* Parsed by the importer but not yet applied by the editor.
 
-Fonts are referenced by name. If a font is not available, the browser substitutes it, and PDF export currently uses Helvetica, Times or Courier. Every substitution is a fidelity risk; the roadmap makes these visible and lets you load local font files.
+Fonts are referenced by name. If a font is not available, the browser substitutes it, and PDF export currently uses Helvetica, Times or Courier. Every substitution is a fidelity risk. Loading local font files and flagging substituted fonts are **not implemented yet** — both are planned in the [roadmap](ROADMAP.md).
 
 The [import report](ROADMAP.md) on screen lists counts and warnings today. Making it itemise every skipped picture, flattened table and dropped object is the highest-priority trust improvement.
 
