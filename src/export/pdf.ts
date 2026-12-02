@@ -1,0 +1,569 @@
+import { jsPDF } from "jspdf";
+import { parseRichText, type TextRun } from "../model/html";
+import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TextObject } from "../model/types";
+import {
+  justifyExtra,
+  layoutText,
+  lineBaseline,
+  lineStartX,
+  measureRun,
+  metricsContext,
+  objectTextMetrics,
+  runFont,
+  runLetterSpacing,
+  runSize,
+} from "../format/textRender";
+
+const PDF_FONTS: Record<string, "helvetica" | "times" | "courier"> = {
+  Arial: "helvetica",
+  Helvetica: "helvetica",
+  Inter: "helvetica",
+  Verdana: "helvetica",
+  "Trebuchet MS": "helvetica",
+  "Segoe UI": "helvetica",
+  Calibri: "helvetica",
+  Tahoma: "helvetica",
+  "Archivo Black": "helvetica",
+  Impact: "helvetica",
+  Georgia: "times",
+  "Times New Roman": "times",
+  Times: "times",
+  "Playfair Display": "times",
+  "Source Serif 4": "times",
+  Garamond: "times",
+  Palatino: "times",
+  "Courier New": "courier",
+  "Space Mono": "courier",
+  Courier: "courier",
+};
+
+const HEAVY_FONTS = new Set(["Archivo Black", "Impact"]);
+
+function fontFor(family: string): "helvetica" | "times" | "courier" {
+  if (PDF_FONTS[family]) return PDF_FONTS[family];
+  const lower = family.toLowerCase();
+  if (/sans/.test(lower)) return "helvetica";
+  if (/serif|times|georgia|garamond|palatino|baskerville|minion|caslon|didot/.test(lower)) return "times";
+  if (/mono|courier|consol/.test(lower)) return "courier";
+  return "helvetica";
+}
+
+function parseColor(value: string): [number, number, number] {
+  const text = value.trim();
+  if (text.startsWith("#")) {
+    const hex = text.slice(1);
+    const full = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
+    return [parseInt(full.slice(0, 2), 16) || 0, parseInt(full.slice(2, 4), 16) || 0, parseInt(full.slice(4, 6), 16) || 0];
+  }
+  const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(text);
+  if (rgb) {
+    return [Math.round(Number(rgb[1])) || 0, Math.round(Number(rgb[2])) || 0, Math.round(Number(rgb[3])) || 0];
+  }
+  if (text === "transparent") return [255, 255, 255];
+  return [0, 0, 0];
+}
+
+function gradientAverage(fill: FillStyle): string {
+  if (fill.type !== "gradient") return fill.color;
+  const a = parseColor(fill.color);
+  const b = parseColor(fill.color2);
+  return `#${[0, 1, 2].map((i) => Math.round((a[i] + b[i]) / 2).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function fontStyle(run: TextRun, fallback: TextObject["style"]): string {
+  const bold = run.bold || fallback.bold || HEAVY_FONTS.has(run.family ?? fallback.fontFamily);
+  const italic = run.italic || fallback.italic;
+  if (bold && italic) return "bolditalic";
+  if (bold) return "bold";
+  if (italic) return "italic";
+  return "normal";
+}
+
+interface PreparedImage {
+  data: string;
+  format: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+async function prepareImage(src: string, obj: Extract<SceneObject, { kind: "image" }>): Promise<PreparedImage | null> {
+  const img = await loadImage(src);
+  const iw = img.naturalWidth || 300;
+  const ih = img.naturalHeight || 200;
+  const rad = (obj.rotation * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const rotated = Math.abs(obj.rotation % 360) > 0.01;
+  const cw = rotated ? Math.round(obj.w * cos + obj.h * sin) : obj.w;
+  const ch = rotated ? Math.round(obj.w * sin + obj.h * cos) : obj.h;
+  const scale = 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.min(4000, Math.round(cw * scale)));
+  canvas.height = Math.max(1, Math.min(4000, Math.round(ch * scale)));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.scale(canvas.width / cw, canvas.height / ch);
+  ctx.translate(cw / 2, ch / 2);
+  if (rotated) ctx.rotate(rad);
+  ctx.translate(-obj.w / 2, -obj.h / 2);
+  if (obj.radius > 0) {
+    roundedRectPath(ctx, 0, 0, obj.w, obj.h, obj.radius);
+    ctx.clip();
+  }
+  if (obj.fit === "fill") {
+    ctx.drawImage(img, 0, 0, obj.w, obj.h);
+  } else if (obj.fit === "contain") {
+    const fit = Math.min(obj.w / iw, obj.h / ih);
+    const dw = iw * fit;
+    const dh = ih * fit;
+    ctx.drawImage(img, (obj.w - dw) / 2, (obj.h - dh) / 2, dw, dh);
+  } else {
+    const fit = Math.max(obj.w / iw, obj.h / ih);
+    const sw = obj.w / fit;
+    const sh = obj.h / fit;
+    const sx = (iw - sw) / 2;
+    const sy = (ih - sh) / 2;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, obj.w, obj.h);
+  }
+  return {
+    data: canvas.toDataURL("image/png"),
+    format: "PNG",
+    x: obj.x + obj.w / 2 - cw / 2,
+    y: obj.y + obj.h / 2 - ch / 2,
+    w: cw,
+    h: ch,
+  };
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Image could not be decoded"));
+    img.src = src;
+  });
+}
+
+function drawStroke(doc: jsPDF, stroke: StrokeStyle, scale = 1): void {
+  if (!stroke.enabled) return;
+  const [r, g, b] = parseColor(stroke.color);
+  doc.setDrawColor(r, g, b);
+  doc.setLineWidth(Math.max(0.1, stroke.width * scale));
+  if (stroke.dash === "dash") doc.setLineDashPattern([3, 2], 0);
+  else if (stroke.dash === "dot") doc.setLineDashPattern([1, 2], 0);
+  else if (stroke.dash === "dashdot") doc.setLineDashPattern([3, 2, 1, 2], 0);
+  else doc.setLineDashPattern([], 0);
+}
+
+function rotatedPoint(x: number, y: number, rad: number, cx: number, cy: number): [number, number] {
+  if (!rad) return [x, y];
+  const dx = x - cx;
+  const dy = y - cy;
+  return [cx + dx * Math.cos(rad) - dy * Math.sin(rad), cy + dx * Math.sin(rad) + dy * Math.cos(rad)];
+}
+
+function drawRotatedText(
+  doc: jsPDF,
+  text: string,
+  x: number,
+  baseline: number,
+  rad: number,
+  cx: number,
+  cy: number,
+  rotation: number,
+): void {
+  const [drawX, drawY] = rotatedPoint(x, baseline, rad, cx, cy);
+  doc.text(text, drawX, drawY, { angle: rotation ? -rotation : undefined });
+}
+
+function drawUnderline(
+  doc: jsPDF,
+  x1: number,
+  x2: number,
+  y: number,
+  rad: number,
+  cx: number,
+  cy: number,
+): void {
+  const [sx, sy] = rotatedPoint(x1, y, rad, cx, cy);
+  const [ex, ey] = rotatedPoint(x2, y, rad, cx, cy);
+  doc.line(sx, sy, ex, ey);
+}
+
+function drawJustifiedRun(
+  doc: jsPDF,
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  baseline: number,
+  extra: number,
+  run: TextRun,
+  obj: TextObject,
+  rad: number,
+  cx: number,
+  cy: number,
+  rotation: number,
+): number {
+  const segments = text.split(/( )/);
+  for (const segment of segments) {
+    if (!segment) continue;
+    if (segment === " ") {
+      x += measureRun(ctx, " ", run, obj) + extra;
+      continue;
+    }
+    drawRotatedText(doc, segment, x, baseline, rad, cx, cy, rotation);
+    x += measureRun(ctx, segment, run, obj);
+  }
+  return x;
+}
+
+function drawTextBackground(doc: jsPDF, obj: TextObject): void {
+  const filled = obj.fill.type !== "none";
+  if (!filled && !obj.stroke.enabled) return;
+  const style = filled && obj.stroke.enabled ? "FD" : filled ? "F" : "S";
+  const color = parseColor(filled ? gradientAverage(obj.fill) : "#ffffff");
+  doc.setFillColor(color[0], color[1], color[2]);
+  drawStroke(doc, obj.stroke);
+  const rad = (obj.rotation * Math.PI) / 180;
+  if (Math.abs(obj.rotation) > 0.01) {
+    const cx = obj.x + obj.w / 2;
+    const cy = obj.y + obj.h / 2;
+    const corners: Array<[number, number]> = [
+      [obj.x, obj.y],
+      [obj.x + obj.w, obj.y],
+      [obj.x + obj.w, obj.y + obj.h],
+      [obj.x, obj.y + obj.h],
+    ];
+    drawPolygon(doc, corners.map(([x, y]) => rotatedPoint(x, y, rad, cx, cy)), style);
+  } else {
+    const radius = Math.max(0, Math.min(obj.radius, Math.min(obj.w, obj.h) / 2));
+    doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, style);
+  }
+}
+
+function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext2D): void {
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: obj.opacity }));
+  } catch {
+    // ignore
+  }
+  const s = obj.style;
+  const padding = s.padding;
+  const { columns, gap, colW } = objectTextMetrics(obj);
+  const paragraphs = parseRichText(obj.html, s.align);
+  const layout = layoutText(paragraphs, obj, colW, columns);
+
+  drawTextBackground(doc, obj);
+
+  let startY = obj.y + padding;
+  if (s.valign === "middle") startY += Math.max(0, (obj.h - padding * 2 - layout.maxColumnHeight) / 2);
+  else if (s.valign === "bottom") startY += Math.max(0, obj.h - padding * 2 - layout.maxColumnHeight);
+
+  const rad = (obj.rotation * Math.PI) / 180;
+  const cx = obj.x + obj.w / 2;
+  const cy = obj.y + obj.h / 2;
+  const columnY = new Array<number>(columns).fill(startY);
+
+  // Text frames clip their content, exactly like the editor's overflow:hidden.
+  // Rotated frames are left unclipped: jsPDF cannot rotate a clip path.
+  const clipped = Math.abs(obj.rotation) < 0.01;
+  let clipSaved = false;
+  if (clipped) {
+    try {
+      doc.saveGraphicsState();
+      clipSaved = true;
+      const radius = Math.max(0, Math.min(obj.radius, Math.min(obj.w, obj.h) / 2));
+      doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, undefined);
+      doc.clip();
+      // clip() only writes "W"; the path must be consumed for the clip to apply.
+      doc.discardPath();
+    } catch {
+      // If clipping is unavailable, drawing the text uncut is better than failing.
+    }
+  }
+
+  layout.lines.forEach((entry, index) => {
+    const column = layout.colForLine[index];
+    const colX = obj.x + padding + column * (colW + gap);
+    const yTop = columnY[column];
+    const baseline = yTop + lineBaseline(entry);
+    const extra = justifyExtra(entry, colW);
+    let x = lineStartX(entry, colX, colW);
+
+    for (const placed of entry.line.runs) {
+      const run = placed.run;
+      const size = runSize(run, obj);
+      doc.setFont(fontFor(run.family ?? s.fontFamily), fontStyle(run, s));
+      doc.setFontSize(size);
+      try {
+        doc.setCharSpace(runLetterSpacing(run, obj));
+      } catch {
+        // older jsPDF
+      }
+      const color = parseColor(run.color ?? s.color);
+      doc.setTextColor(color[0], color[1], color[2]);
+      const isLast = placed === entry.line.runs[entry.line.runs.length - 1];
+      const text = isLast ? placed.text.replace(/\s+$/, "") : placed.text;
+      const runStart = x;
+      if (text) {
+        if (extra > 0) {
+          x = drawJustifiedRun(doc, ctx, text, x, baseline, extra, run, obj, rad, cx, cy, obj.rotation);
+        } else {
+          drawRotatedText(doc, text, x, baseline, rad, cx, cy, obj.rotation);
+          x += placed.width;
+        }
+        if (run.underline || s.underline) {
+          doc.setDrawColor(color[0], color[1], color[2]);
+          doc.setLineWidth(Math.max(0.4, size / 20));
+          drawUnderline(doc, runStart, x, baseline + size * 0.11, rad, cx, cy);
+        }
+      } else {
+        x += placed.width;
+      }
+    }
+    columnY[column] += entry.lineHeight + entry.spaceAfter;
+  });
+
+  try {
+    doc.setCharSpace(0);
+  } catch {
+    // ignore
+  }
+  if (clipSaved) {
+    try {
+      doc.restoreGraphicsState();
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: 1 }));
+  } catch {
+    // ignore
+  }
+}
+
+/** The same ten percentages the editor's CSS clip-path uses. */
+const STAR_POINTS: Array<[number, number]> = [
+  [50, 0],
+  [61, 35],
+  [98, 35],
+  [68, 57],
+  [79, 91],
+  [50, 70],
+  [21, 91],
+  [32, 57],
+  [2, 35],
+  [39, 35],
+];
+
+function polygonPoints(shape: ShapeObject): Array<[number, number]> {
+  const { x, y, w, h } = shape;
+  switch (shape.shape) {
+    case "triangle":
+      return [
+        [x + w / 2, y],
+        [x + w, y + h],
+        [x, y + h],
+      ];
+    case "diamond":
+      return [
+        [x + w / 2, y],
+        [x + w, y + h / 2],
+        [x + w / 2, y + h],
+        [x, y + h / 2],
+      ];
+    case "hexagon":
+      return [
+        [x + w * 0.25, y],
+        [x + w * 0.75, y],
+        [x + w, y + h / 2],
+        [x + w * 0.75, y + h],
+        [x + w * 0.25, y + h],
+        [x, y + h / 2],
+      ];
+    case "star":
+      return STAR_POINTS.map(([px, py]) => [x + (px / 100) * w, y + (py / 100) * h]);
+    case "arrow":
+      return [
+        [x, y + h * 0.34],
+        [x + w * 0.6, y + h * 0.34],
+        [x + w * 0.6, y + h * 0.06],
+        [x + w, y + h / 2],
+        [x + w * 0.6, y + h * 0.94],
+        [x + w * 0.6, y + h * 0.66],
+        [x, y + h * 0.66],
+      ];
+    default:
+      return [
+        [x, y],
+        [x + w, y],
+        [x + w, y + h],
+        [x, y + h],
+      ];
+  }
+}
+
+function drawShapeObject(doc: jsPDF, shape: ShapeObject): void {
+  const fill = shape.fill.type === "none" ? null : gradientAverage(shape.fill);
+  const hasStroke = shape.stroke.enabled && shape.stroke.width > 0;
+  const style = fill && hasStroke ? "FD" : fill ? "F" : hasStroke ? "S" : null;
+  if (!style) return;
+  const fillColor = fill ? parseColor(fill) : [255, 255, 255];
+  doc.setFillColor(fillColor[0], fillColor[1], fillColor[2]);
+  drawStroke(doc, shape.stroke);
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: shape.opacity }));
+  } catch {
+    // ignore
+  }
+
+  const rad = (shape.rotation * Math.PI) / 180;
+  const cx = shape.x + shape.w / 2;
+  const cy = shape.y + shape.h / 2;
+  const transform = (px: number, py: number): [number, number] => rotatedPoint(px, py, rad, cx, cy);
+
+  if (shape.shape === "line") {
+    const a = transform(shape.x, shape.y + shape.h / 2);
+    const b = transform(shape.x + shape.w, shape.y + shape.h / 2);
+    doc.line(a[0], a[1], b[0], b[1]);
+  } else if (shape.shape === "ellipse") {
+    if (shape.rotation) {
+      const points: Array<[number, number]> = [];
+      for (let i = 0; i <= 64; i++) {
+        const t = (i / 64) * Math.PI * 2;
+        points.push(transform(cx + (Math.cos(t) * shape.w) / 2, cy + (Math.sin(t) * shape.h) / 2));
+      }
+      drawPolygon(doc, points, style);
+    } else {
+      doc.ellipse(cx, cy, shape.w / 2, shape.h / 2, style);
+    }
+  } else if (shape.shape === "rect" || shape.shape === "roundRect") {
+    if (shape.rotation) {
+      drawPolygon(doc, polygonPoints(shape).map(([px, py]) => transform(px, py)), style);
+    } else if (shape.shape === "roundRect") {
+      const r = Math.max(0, Math.min(shape.radius, Math.min(shape.w, shape.h) / 2));
+      doc.roundedRect(shape.x, shape.y, shape.w, shape.h, r, r, style);
+    } else {
+      doc.rect(shape.x, shape.y, shape.w, shape.h, style);
+    }
+  } else {
+    drawPolygon(doc, polygonPoints(shape).map(([px, py]) => transform(px, py)), style);
+  }
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: 1 }));
+  } catch {
+    // ignore
+  }
+}
+
+function drawPolygon(doc: jsPDF, points: Array<[number, number]>, style: string): void {
+  if (!points.length) return;
+  const [x0, y0] = points[0];
+  const deltas: Array<[number, number]> = [];
+  for (let i = 1; i < points.length; i++) {
+    deltas.push([points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]]);
+  }
+  doc.lines(deltas, x0, y0, [1, 1], style, true);
+}
+
+async function drawImageObject(doc: jsPDF, obj: Extract<SceneObject, { kind: "image" }>): Promise<void> {
+  const prepared = await prepareImage(obj.src, obj);
+  if (!prepared) return;
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: obj.opacity }));
+  } catch {
+    // ignore
+  }
+  try {
+    doc.addImage(prepared.data, prepared.format, prepared.x, prepared.y, prepared.w, prepared.h, undefined, "FAST");
+  } catch {
+    // Skip images jsPDF cannot decode rather than failing the whole export.
+  }
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: 1 }));
+  } catch {
+    // ignore
+  }
+}
+
+export interface PdfExportOptions {
+  title?: string;
+  onProgress?: (done: number, total: number) => void;
+}
+
+export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promise<Blob> {
+  if (typeof document !== "undefined") {
+    await document.fonts.ready.catch(() => undefined);
+  }
+  const ctx = metricsContext();
+  if (!ctx) throw new Error("The PDF exporter needs a browser to measure fonts.");
+  const first = doc.pages[0];
+  const orientation = doc.pageW > doc.pageH ? "landscape" : "portrait";
+  const pdf = new jsPDF({
+    unit: "pt",
+    format: [doc.pageW, doc.pageH],
+    orientation,
+    compress: true,
+  });
+  if (options.title ?? doc.title) pdf.setProperties({ title: options.title ?? doc.title, creator: "Presswork" });
+
+  if (!first) return pdf.output("blob");
+
+  const total = doc.pages.length;
+  for (let index = 0; index < total; index++) {
+    const page = doc.pages[index];
+    if (index > 0) pdf.addPage([doc.pageW, doc.pageH], orientation);
+    const [br, bg, bb] = parseColor(page.background || doc.pageBackground || "#ffffff");
+    pdf.setFillColor(br, bg, bb);
+    pdf.rect(0, 0, doc.pageW, doc.pageH, "F");
+
+    for (const obj of page.objects) {
+      if (obj.kind === "shape") drawShapeObject(pdf, obj);
+      else if (obj.kind === "image") await drawImageObject(pdf, obj);
+      else if (obj.kind === "text") drawTextObject(pdf, obj, ctx);
+    }
+    options.onProgress?.(index + 1, total);
+  }
+
+  return pdf.output("blob");
+}
+
+export function exportPdfNow(doc: Doc): Blob {
+  // Synchronous paths are still useful for tiny documents; images are skipped.
+  const ctx = metricsContext();
+  const orientation = doc.pageW > doc.pageH ? "landscape" : "portrait";
+  const pdf = new jsPDF({ unit: "pt", format: [doc.pageW, doc.pageH], orientation, compress: true });
+  doc.pages.forEach((page, index) => {
+    if (index > 0) pdf.addPage([doc.pageW, doc.pageH], orientation);
+    for (const obj of page.objects) {
+      if (obj.kind === "shape") drawShapeObject(pdf, obj);
+      else if (obj.kind === "text" && ctx) drawTextObject(pdf, obj, ctx);
+    }
+  });
+  return pdf.output("blob");
+}

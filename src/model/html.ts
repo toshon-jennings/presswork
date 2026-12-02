@@ -1,0 +1,252 @@
+import type { Align } from "./types";
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function textToHtml(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => `<p>${escapeHtml(line) || "<br>"}</p>`)
+    .join("");
+}
+
+export function htmlToPlain(html: string): string {
+  if (typeof document === "undefined") {
+    return html
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|h[1-6]|li)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/\n{3,}/g, "\n\n");
+  }
+  const el = document.createElement("div");
+  el.innerHTML = html;
+  return el.innerText;
+}
+
+export interface TextRun {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  color: string | null;
+  family: string | null;
+  size: number | null;
+  /** Extra tracking in document units (1 unit = 1 on-screen px). */
+  letterSpacing: number | null;
+}
+
+export interface TextParagraph {
+  align: Align;
+  runs: TextRun[];
+  /** Inline line-height multiplier from the paragraph's own CSS, if any. */
+  lineHeight: number | null;
+  /** Space after the paragraph in document units. */
+  spaceAfter: number;
+}
+
+const BLOCK_TAGS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE"]);
+
+/**
+ * The document is authored in points, but the editor paints one unit as one
+ * CSS pixel. Inline CSS therefore uses px for document units; Publisher files
+ * (and older templates) use pt. Both map 1:1 into the model.
+ */
+export function cssLengthToUnits(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const match = /^(-?[\d.]+)(px|pt)?$/i.exec(value.trim());
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function lineHeightFactor(value: string): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (/^-?[\d.]+$/.test(trimmed)) {
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  const em = /^(-?[\d.]+)em$/i.exec(trimmed);
+  if (em) {
+    const n = Number(em[1]);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+function marginBottomOf(el: HTMLElement): number {
+  const direct = cssLengthToUnits(el.style.marginBottom);
+  if (direct != null) return Math.max(0, direct);
+  const shorthand = el.style.margin;
+  if (!shorthand) return 0;
+  const parts = shorthand.trim().split(/\s+/);
+  const bottom = parts.length === 3 ? parts[2] : parts.length === 2 ? parts[1] : parts.length === 1 ? parts[0] : "";
+  return Math.max(0, cssLengthToUnits(bottom) ?? 0);
+}
+
+function parseAlign(value: string): Align | null {
+  if (value === "left" || value === "center" || value === "right" || value === "justify") {
+    return value;
+  }
+  if (value === "start") return "left";
+  if (value === "end") return "right";
+  return null;
+}
+
+/**
+ * Flattens the limited HTML produced by the on-canvas editor and by the
+ * Publisher importer into paragraphs of styled runs. Both exporters and both
+ * on-screen renderers use this so inline size, tracking, line-height and
+ * paragraph spacing mean the same thing everywhere.
+ */
+export function parseRichText(html: string, baseAlign: Align = "left"): TextParagraph[] {
+  if (typeof document === "undefined") return [{ align: baseAlign, runs: [], lineHeight: null, spaceAfter: 0 }];
+  const root = document.createElement("div");
+  root.innerHTML = html;
+
+  const paragraphs: TextParagraph[] = [];
+  let current: TextParagraph = { align: baseAlign, runs: [], lineHeight: null, spaceAfter: 0 };
+
+  const startParagraph = (align: Align, lineHeight: number | null, spaceAfter: number) => {
+    if (current.runs.length) paragraphs.push(current);
+    current = { align, runs: [], lineHeight, spaceAfter };
+  };
+
+  const addRun = (run: TextRun) => {
+    if (!run.text) return;
+    const prev = current.runs[current.runs.length - 1];
+    if (
+      prev &&
+      prev.bold === run.bold &&
+      prev.italic === run.italic &&
+      prev.underline === run.underline &&
+      prev.color === run.color &&
+      prev.family === run.family &&
+      prev.size === run.size &&
+      prev.letterSpacing === run.letterSpacing
+    ) {
+      prev.text += run.text;
+    } else {
+      current.runs.push({ ...run });
+    }
+  };
+
+  interface Ctx {
+    bold: boolean;
+    italic: boolean;
+    underline: boolean;
+    color: string | null;
+    family: string | null;
+    size: number | null;
+    letterSpacing: number | null;
+  }
+
+  const plain: Ctx = { bold: false, italic: false, underline: false, color: null, family: null, size: null, letterSpacing: null };
+
+  const styleOf = (el: HTMLElement, parent: Ctx): Ctx => {
+    const next: Ctx = { ...parent };
+    const tag = el.tagName;
+    if (tag === "B" || tag === "STRONG") next.bold = true;
+    if (tag === "I" || tag === "EM") next.italic = true;
+    if (tag === "U") next.underline = true;
+    const style = el.style;
+    if (style.fontWeight) {
+      const weight = style.fontWeight;
+      next.bold = weight === "bold" || weight === "bolder" || Number(weight) >= 600;
+    }
+    if (style.fontStyle) next.italic = style.fontStyle === "italic" || style.fontStyle === "oblique";
+    if (style.textDecoration || style.textDecorationLine) {
+      const deco = `${style.textDecoration} ${style.textDecorationLine}`;
+      if (deco.includes("underline")) next.underline = true;
+    }
+    if (style.color) next.color = style.color;
+    if (style.fontFamily) next.family = style.fontFamily.replace(/["']/g, "").split(",")[0].trim();
+    const size = cssLengthToUnits(style.fontSize);
+    if (size != null) next.size = size;
+    const tracking = cssLengthToUnits(style.letterSpacing);
+    if (tracking != null) next.letterSpacing = tracking;
+    return next;
+  };
+
+  const walk = (node: Node, ctx: Ctx, align: Align, inBlock: boolean) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      addRun({
+        text: node.nodeValue ?? "",
+        bold: ctx.bold,
+        italic: ctx.italic,
+        underline: ctx.underline,
+        color: ctx.color,
+        family: ctx.family,
+        size: ctx.size,
+        letterSpacing: ctx.letterSpacing,
+      });
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as HTMLElement;
+    const tag = el.tagName;
+    if (tag === "BR") {
+      addRun({
+        text: "\n",
+        bold: ctx.bold,
+        italic: ctx.italic,
+        underline: ctx.underline,
+        color: ctx.color,
+        family: ctx.family,
+        size: ctx.size,
+        letterSpacing: ctx.letterSpacing,
+      });
+      return;
+    }
+    const childCtx = styleOf(el, ctx);
+    const childAlign = el.style.textAlign ? (parseAlign(el.style.textAlign) ?? align) : align;
+    if (BLOCK_TAGS.has(tag)) {
+      startParagraph(childAlign, lineHeightFactor(el.style.lineHeight), marginBottomOf(el));
+      for (const child of Array.from(el.childNodes)) walk(child, childCtx, childAlign, true);
+      if (current.runs.length) paragraphs.push(current);
+      current = { align: baseAlign, runs: [], lineHeight: null, spaceAfter: 0 };
+      return;
+    }
+    for (const child of Array.from(el.childNodes)) walk(child, childCtx, childAlign, inBlock);
+  };
+
+  for (const child of Array.from(root.childNodes)) {
+    walk(child, plain, baseAlign, false);
+  }
+  if (current.runs.length) paragraphs.push(current);
+  if (!paragraphs.length) paragraphs.push({ align: baseAlign, runs: [{ text: "", ...plain }], lineHeight: null, spaceAfter: 0 });
+  return paragraphs;
+}
+
+/**
+ * The editor paints document units as CSS px, so inline pt values must be
+ * converted before they reach the DOM. This keeps imported Publisher text at
+ * the same size on screen and in PDF/PNG exports.
+ */
+export function htmlForDisplay(html: string): string {
+  return html.replace(
+    /(font-size|letter-spacing|line-height|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?)(\s*:\s*)([^;"']+)/gi,
+    (_match, prop: string, sep: string, value: string) =>
+      `${prop}${sep}${value.replace(/(-?[\d.]+)pt\b/gi, "$1px")}`,
+  );
+}
+
+/** Scales inline lengths (used when page setup resizes all content). */
+export function scaleHtmlLengths(html: string, factor: number): string {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return html.replace(
+    /(font-size|letter-spacing|line-height|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?)(\s*:\s*)([^;"']+)/gi,
+    (_match, prop: string, sep: string, value: string) =>
+      `${prop}${sep}${value.replace(/(-?[\d.]+)(pt|px)\b/gi, (_m: string, n: string, unit: string) => `${round(Number(n) * factor)}${unit}`)}`,
+  );
+}

@@ -1,0 +1,201 @@
+// Core document model. All geometry and typography use PostScript points (pt),
+// matching print units and the PDF exporter. 1in = 72pt.
+
+export type Align = "left" | "center" | "right" | "justify";
+export type VAlign = "top" | "middle" | "bottom";
+
+export interface ShadowStyle {
+  enabled: boolean;
+  dx: number;
+  dy: number;
+  blur: number;
+  color: string;
+  opacity: number;
+}
+
+export interface StrokeStyle {
+  enabled: boolean;
+  color: string;
+  width: number;
+  dash: "solid" | "dash" | "dot" | "dashdot";
+}
+
+export interface FillStyle {
+  type: "none" | "solid" | "gradient";
+  color: string;
+  color2: string;
+  angle: number;
+}
+
+export interface TextStyle {
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  align: Align;
+  valign: VAlign;
+  lineHeight: number;
+  letterSpacing: number;
+  columns: number;
+  columnGap: number;
+  padding: number;
+}
+
+export type ShapeKind =
+  | "rect"
+  | "roundRect"
+  | "ellipse"
+  | "triangle"
+  | "diamond"
+  | "star"
+  | "hexagon"
+  | "arrow"
+  | "line";
+
+interface ObjectBase {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  opacity: number;
+  locked: boolean;
+  shadow: ShadowStyle;
+}
+
+export interface TextObject extends ObjectBase {
+  kind: "text";
+  html: string;
+  style: TextStyle;
+  fill: FillStyle;
+  stroke: StrokeStyle;
+  radius: number;
+}
+
+export interface ImageObject extends ObjectBase {
+  kind: "image";
+  src: string;
+  fit: "fill" | "cover" | "contain";
+  radius: number;
+  stroke: StrokeStyle;
+}
+
+export interface ShapeObject extends ObjectBase {
+  kind: "shape";
+  shape: ShapeKind;
+  fill: FillStyle;
+  stroke: StrokeStyle;
+  radius: number;
+  label: string;
+}
+
+export type SceneObject = TextObject | ImageObject | ShapeObject;
+
+export interface Page {
+  id: string;
+  name: string;
+  objects: SceneObject[];
+  background: string;
+}
+
+export interface Margins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface Doc {
+  version: 1;
+  title: string;
+  pageW: number;
+  pageH: number;
+  margins: Margins;
+  pageBackground: string;
+  pages: Page[];
+  guidesV: number[];
+  guidesH: number[];
+}
+
+export interface PagePreset {
+  id: string;
+  label: string;
+  w: number;
+  h: number;
+  group: string;
+}
+
+export const PAGE_PRESETS: PagePreset[] = [
+  { id: "letter", label: "Letter", w: 612, h: 792, group: "Print" },
+  { id: "legal", label: "Legal", w: 612, h: 1008, group: "Print" },
+  { id: "tabloid", label: "Tabloid", w: 792, h: 1224, group: "Print" },
+  { id: "a4", label: "A4", w: 595.3, h: 841.9, group: "Print" },
+  { id: "a3", label: "A3", w: 841.9, h: 1190.6, group: "Print" },
+  { id: "a5", label: "A5", w: 419.5, h: 595.3, group: "Print" },
+  { id: "card", label: "Business card", w: 252, h: 144, group: "Social" },
+  { id: "postcard", label: "Postcard", w: 432, h: 288, group: "Social" },
+  { id: "banner", label: "Banner 3 × 8 ft", w: 576, h: 216, group: "Large format" },
+  { id: "poster", label: "Poster 18 × 24 in", w: 1296, h: 1728, group: "Large format" },
+];
+
+export const FONT_CHOICES = [
+  { name: "Inter", stack: "Inter, -apple-system, Segoe UI, sans-serif" },
+  { name: "Arial", stack: "Arial, Helvetica, sans-serif" },
+  { name: "Verdana", stack: "Verdana, Geneva, sans-serif" },
+  { name: "Trebuchet MS", stack: "'Trebuchet MS', sans-serif" },
+  { name: "Georgia", stack: "Georgia, serif" },
+  { name: "Times New Roman", stack: "'Times New Roman', Times, serif" },
+  { name: "Playfair Display", stack: "'Playfair Display', Georgia, serif" },
+  { name: "Source Serif 4", stack: "'Source Serif 4', Georgia, serif" },
+  { name: "Archivo Black", stack: "'Archivo Black', Impact, sans-serif" },
+  { name: "Impact", stack: "Impact, 'Arial Black', sans-serif" },
+  { name: "Courier New", stack: "'Courier New', Courier, monospace" },
+  { name: "Space Mono", stack: "'Space Mono', 'Courier New', monospace" },
+];
+
+export const DEFAULT_SHADOW: ShadowStyle = {
+  enabled: false,
+  dx: 3,
+  dy: 3,
+  blur: 5,
+  color: "#000000",
+  opacity: 0.28,
+};
+
+export const NO_STROKE: StrokeStyle = {
+  enabled: false,
+  color: "#1e1b16",
+  width: 1,
+  dash: "solid",
+};
+
+export const NO_FILL: FillStyle = {
+  type: "none",
+  color: "#ffffff",
+  color2: "#ffffff",
+  angle: 45,
+};
+
+export const DEFAULT_TEXT_STYLE: TextStyle = {
+  fontFamily: "Inter",
+  fontSize: 12,
+  color: "#1e1b16",
+  bold: false,
+  italic: false,
+  underline: false,
+  align: "left",
+  valign: "top",
+  lineHeight: 1.35,
+  letterSpacing: 0,
+  columns: 1,
+  columnGap: 14,
+  padding: 4,
+};
+
+export function fontStack(family: string): string {
+  return FONT_CHOICES.find((f) => f.name === family)?.stack ?? `'${family}', sans-serif`;
+}

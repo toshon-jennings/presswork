@@ -1,0 +1,219 @@
+import { fontStack, type Align, type TextObject } from "../model/types";
+import type { TextParagraph, TextRun } from "../model/html";
+import { wrapRuns, type PlacedLine } from "./textLayout";
+
+let cachedCtx: CanvasRenderingContext2D | null | undefined;
+
+/** A canvas used only for measuring the same fonts the editor paints with. */
+export function metricsContext(): CanvasRenderingContext2D | null {
+  if (cachedCtx !== undefined) return cachedCtx;
+  if (typeof document === "undefined") {
+    cachedCtx = null;
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  cachedCtx = canvas.getContext("2d");
+  return cachedCtx;
+}
+
+export function runSize(run: TextRun, obj: TextObject): number {
+  return run.size ?? obj.style.fontSize;
+}
+
+export function runFont(run: TextRun, size: number, obj: TextObject): string {
+  const bold = run.bold || obj.style.bold;
+  const italic = run.italic || obj.style.italic;
+  return `${italic ? "italic " : ""}${bold ? "700 " : ""}${size}px ${fontStack(run.family ?? obj.style.fontFamily)}`;
+}
+
+export function baseFont(obj: TextObject, size = obj.style.fontSize): string {
+  return `${obj.style.italic ? "italic " : ""}${obj.style.bold ? "700 " : ""}${size}px ${fontStack(obj.style.fontFamily)}`;
+}
+
+export function runLetterSpacing(run: TextRun, obj: TextObject): number {
+  return run.letterSpacing ?? obj.style.letterSpacing ?? 0;
+}
+
+export function measureRun(ctx: CanvasRenderingContext2D, text: string, run: TextRun, obj: TextObject): number {
+  const size = runSize(run, obj);
+  ctx.font = runFont(run, size, obj);
+  setCanvasLetterSpacing(ctx, runLetterSpacing(run, obj));
+  return ctx.measureText(text).width;
+}
+
+export function setCanvasLetterSpacing(ctx: CanvasRenderingContext2D, spacing: number): void {
+  try {
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${spacing || 0}px`;
+  } catch {
+    // Older browsers ignore tracking rather than failing the whole export.
+  }
+}
+
+/**
+ * Places the alphabetic baseline inside a CSS line box the way the browser
+ * does: half the leading above the font's ascent. The old fixed 0.78em
+ * estimate made exported text sit high and drift over long paragraphs.
+ */
+export function baselineOffset(ctx: CanvasRenderingContext2D, font: string, size: number, lineHeight: number): number {
+  ctx.font = font;
+  const metrics = ctx.measureText("Hxg");
+  const ascent = metrics.fontBoundingBoxAscent || size * 0.8;
+  const descent = metrics.fontBoundingBoxDescent || size * 0.2;
+  return (lineHeight - (ascent + descent)) / 2 + ascent;
+}
+
+export interface LaidLine {
+  line: PlacedLine;
+  align: Align;
+  size: number;
+  /** Height of the line box in document units. */
+  lineHeight: number;
+  ascent: number;
+  descent: number;
+  spaceAfter: number;
+  lastInPara: boolean;
+  justify: boolean;
+  spaces: number;
+}
+
+export interface TextLayout {
+  lines: LaidLine[];
+  heights: number[];
+  columns: number;
+  colW: number;
+  colForLine: number[];
+  columnHeights: number[];
+  maxColumnHeight: number;
+  totalHeight: number;
+}
+
+function countSpaces(line: PlacedLine): number {
+  let spaces = 0;
+  for (const placed of line.runs) {
+    const matches = placed.text.match(/ /g);
+    if (matches) spaces += matches.length;
+  }
+  return spaces;
+}
+
+/**
+ * Wraps each paragraph at the column width, records per-paragraph line-height
+ * and space-after, then distributes the lines across balanced columns.
+ */
+export function layoutText(
+  paragraphs: TextParagraph[],
+  obj: TextObject,
+  colW: number,
+  columns: number,
+): TextLayout {
+  const ctx = metricsContext();
+  const lines: LaidLine[] = [];
+  const measure = (text: string, run: TextRun) =>
+    ctx ? measureRun(ctx, text, run, obj) : text.length * (run.size ?? obj.style.fontSize) * 0.5;
+
+  for (const para of paragraphs) {
+    const wrapped: PlacedLine[] = para.runs.length
+      ? wrapRuns(para.runs, colW, measure)
+      : [{ runs: [], width: 0, hard: true }];
+    const factor = para.lineHeight ?? obj.style.lineHeight;
+    wrapped.forEach((line, index) => {
+      const size = line.runs.length
+        ? Math.max(obj.style.fontSize, ...line.runs.map((r) => r.run.size ?? obj.style.fontSize))
+        : obj.style.fontSize;
+      const last = index === wrapped.length - 1;
+      let ascent = size * 0.8;
+      let descent = size * 0.2;
+      if (ctx) {
+        const main = line.runs.length
+          ? line.runs.reduce((best, current) => (runSize(current.run, obj) > runSize(best.run, obj) ? current : best))
+          : null;
+        ctx.font = main ? runFont(main.run, size, obj) : baseFont(obj, size);
+        const metrics = ctx.measureText("Hxg");
+        ascent = metrics.fontBoundingBoxAscent || ascent;
+        descent = metrics.fontBoundingBoxDescent || descent;
+      }
+      // CSS advances by the specified line-height even when the font's ink box
+      // is taller; the glyphs simply overflow the line box.
+      const lineHeight = size * factor;
+      lines.push({
+        line,
+        align: para.align,
+        size,
+        lineHeight,
+        ascent,
+        descent,
+        spaceAfter: last ? para.spaceAfter : 0,
+        lastInPara: last,
+        justify: para.align === "justify" && !last && !line.hard,
+        spaces: countSpaces(line),
+      });
+    });
+  }
+
+  const heights = lines.map((entry) => entry.lineHeight + entry.spaceAfter);
+  const totalHeight = heights.reduce((a, b) => a + b, 0);
+  const count = Math.max(1, columns);
+  const colForLine: number[] = [];
+  const columnHeights = new Array(count).fill(0);
+  if (count === 1) {
+    for (let i = 0; i < lines.length; i++) {
+      colForLine.push(0);
+      columnHeights[0] += heights[i];
+    }
+  } else {
+    const perColumn = totalHeight / count;
+    let column = 0;
+    let used = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (column < count - 1 && used > 0 && used + heights[i] / 2 > perColumn) {
+        column += 1;
+        used = 0;
+      }
+      colForLine.push(column);
+      used += heights[i];
+      columnHeights[column] += heights[i];
+    }
+  }
+
+  return {
+    lines,
+    heights,
+    columns: count,
+    colW,
+    colForLine,
+    columnHeights,
+    maxColumnHeight: Math.max(0, ...columnHeights),
+    totalHeight,
+  };
+}
+
+export function lineBaseline(entry: LaidLine): number {
+  return (entry.lineHeight - (entry.ascent + entry.descent)) / 2 + entry.ascent;
+}
+
+export function lineStartX(entry: LaidLine, colX: number, colW: number): number {
+  if (entry.align === "center") return colX + (colW - entry.line.width) / 2;
+  if (entry.align === "right") return colX + (colW - entry.line.width);
+  return colX;
+}
+
+export function justifyExtra(entry: LaidLine, colW: number): number {
+  if (!entry.justify || entry.spaces <= 0) return 0;
+  return Math.max(0, (colW - entry.line.width) / entry.spaces);
+}
+
+export function objectTextMetrics(obj: TextObject): {
+  boxW: number;
+  boxH: number;
+  columns: number;
+  gap: number;
+  colW: number;
+} {
+  const padding = obj.style.padding;
+  const boxW = Math.max(8, obj.w - padding * 2);
+  const boxH = Math.max(8, obj.h - padding * 2);
+  const columns = Math.max(1, Math.min(6, obj.style.columns || 1));
+  const gap = obj.style.columnGap || 0;
+  const colW = columns > 1 ? Math.max(20, (boxW - gap * (columns - 1)) / columns) : boxW;
+  return { boxW, boxH, columns, gap, colW };
+}
