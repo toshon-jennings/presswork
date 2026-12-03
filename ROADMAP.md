@@ -21,7 +21,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - PNG and PDF exports share the same layout engine, metrics, justification, columns and clipping.
 - PDF landscape orientation, per-frame clipping and A5 output verified.
 - `.presswork` save/reopen and Page Setup (size, margins, background, scaled type) verified.
-- Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Spot-checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. Exact-point spacing and space before have not been exercised yet.
+- Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Spot-checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. The same style index restores each paragraph's named font and size. Exact-point spacing and space before have not been exercised yet.
 - Production build passes; the GitHub Pages deployment succeeds.
 
 ### Not yet proven

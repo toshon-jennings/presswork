@@ -384,12 +384,12 @@ interface TextBuildArgs {
 
 function buildTextObject(args: TextBuildArgs): SceneObject {
   const { shapeInfo, esc, story, html, x, y, w, h, rotation, fill, line, shadow, quill, palette, fonts } = args;
-  const defaultChar = quill.defaultCharStyles[0] ?? {};
-  const firstSpan = story?.paragraphs[0]?.spans[0];
+  const firstPara = story?.paragraphs[0];
+  const defaultChar = defaultCharacterStyle(quill, firstPara?.style);
+  const firstSpan = firstPara?.spans[0];
   const base = { ...defaultChar, ...(firstSpan?.style ?? {}) };
   const fontName = cleanFontName(base.fontIndex != null ? quill.fonts[base.fontIndex] : undefined);
   if (fontName) fonts.add(fontName);
-  const firstPara = story?.paragraphs[0];
   const defaultPara = defaultParagraphStyle(quill, firstPara?.style);
   const align = alignFromPublisher({ ...defaultPara, ...(firstPara?.style ?? {}) }.align);
   const valign: VAlign = shapeInfo?.valign === 1 ? "middle" : shapeInfo?.valign === 2 ? "bottom" : "top";
@@ -431,9 +431,9 @@ function storyToHtml(
   fonts: Set<string>,
 ): string {
   const parts: string[] = [];
-  const defaultChar = quill.defaultCharStyles[0] ?? {};
   for (const para of story.paragraphs) {
     const paraStyle = { ...defaultParagraphStyle(quill, para.style), ...para.style };
+    const defaultChar = defaultCharacterStyle(quill, para.style);
     const align = alignFromPublisher(paraStyle.align);
     const bullet = paraStyle.bulletChar ? "\u2022 " : "";
     const runs: string[] = [];
@@ -522,6 +522,20 @@ function defaultParagraphStyle(quill: QuillResult, style: ParaStyle | undefined)
   const index = style?.defaultStyleIndex;
   if (index != null && quill.defaultParaStyles[index]) return quill.defaultParaStyles[index];
   return quill.defaultParaStyles[0] ?? {};
+}
+
+/**
+ * The same 0x19 index selects the character defaults libmspub applies to every
+ * span in the paragraph. Use it so fonts, sizes and colours from a named style
+ * reach paragraphs outside the first entry.
+ */
+function defaultCharacterStyle(quill: QuillResult, style: ParaStyle | undefined): CharStyle {
+  const base = quill.defaultCharStyles[0] ?? {};
+  const index = style?.defaultStyleIndex;
+  const referenced = index != null ? quill.defaultCharStyles[index] : undefined;
+  // STSH character entries are sparse: inherit anything the named style omits
+  // (notably font size) from the document default rather than emitting nothing.
+  return referenced ? { ...base, ...referenced } : base;
 }
 
 function colorFromStyle(
