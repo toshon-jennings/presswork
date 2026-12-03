@@ -389,8 +389,9 @@ function buildTextObject(args: TextBuildArgs): SceneObject {
   const base = { ...defaultChar, ...(firstSpan?.style ?? {}) };
   const fontName = cleanFontName(base.fontIndex != null ? quill.fonts[base.fontIndex] : undefined);
   if (fontName) fonts.add(fontName);
-  const defaultPara = quill.defaultParaStyles[0] ?? {};
-  const align = alignFromPublisher({ ...defaultPara, ...(story?.paragraphs[0]?.style ?? {}) }.align);
+  const firstPara = story?.paragraphs[0];
+  const defaultPara = defaultParagraphStyle(quill, firstPara?.style);
+  const align = alignFromPublisher({ ...defaultPara, ...(firstPara?.style ?? {}) }.align);
   const valign: VAlign = shapeInfo?.valign === 1 ? "middle" : shapeInfo?.valign === 2 ? "bottom" : "top";
   const padding = Math.max(
     0,
@@ -431,9 +432,8 @@ function storyToHtml(
 ): string {
   const parts: string[] = [];
   const defaultChar = quill.defaultCharStyles[0] ?? {};
-  const defaultPara = quill.defaultParaStyles[0] ?? {};
   for (const para of story.paragraphs) {
-    const paraStyle = { ...defaultPara, ...para.style };
+    const paraStyle = { ...defaultParagraphStyle(quill, para.style), ...para.style };
     const align = alignFromPublisher(paraStyle.align);
     const bullet = paraStyle.bulletChar ? "\u2022 " : "";
     const runs: string[] = [];
@@ -511,6 +511,17 @@ function paragraphCss(style: ParaStyle, align: Align | null): string {
 
 function emuToPoints(value: number | undefined): number {
   return value ? value / EMU_PER_POINT : 0;
+}
+
+/**
+ * A paragraph's 0x19 record indexes the default style table, so a named style's
+ * spacing and indents must come from that entry, not always index 0. Fall back
+ * to the first default for records without a usable index.
+ */
+function defaultParagraphStyle(quill: QuillResult, style: ParaStyle | undefined): ParaStyle {
+  const index = style?.defaultStyleIndex;
+  if (index != null && quill.defaultParaStyles[index]) return quill.defaultParaStyles[index];
+  return quill.defaultParaStyles[0] ?? {};
 }
 
 function colorFromStyle(

@@ -38,7 +38,9 @@ export interface ParaStyle {
   leftIndentEmu?: number;
   rightIndentEmu?: number;
   dropCapLines?: number;
-  defaultCharStyleIndex?: number;
+  /** Index into the STSH default style table (block 0x19). libmspub reads
+   *  this same index for both the paragraph and character defaults. */
+  defaultStyleIndex?: number;
 }
 
 export interface StorySpan {
@@ -354,7 +356,7 @@ function getParagraphStyle(r: BinReader): ParaStyle {
         style.align = info.data & 0xff;
         break;
       case 0x19:
-        style.defaultCharStyleIndex = info.data;
+        style.defaultStyleIndex = info.data;
         break;
       case 0x34:
         // Publisher stores both forms as EMU-scale fixed point (the format's

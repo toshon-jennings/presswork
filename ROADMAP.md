@@ -21,7 +21,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - PNG and PDF exports share the same layout engine, metrics, justification, columns and clipping.
 - PDF landscape orientation, per-frame clipping and A5 output verified.
 - `.presswork` save/reopen and Page Setup (size, margins, background, scaled type) verified.
-- Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Spot-checked on Apache POI's real Publisher files: a 1.25× line spacing and 3.02 pt space after arrive intact in the editor model. Exact-point spacing, non-zero indents and non-default paragraph styles have not been exercised yet.
+- Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Spot-checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. Exact-point spacing and space before have not been exercised yet.
 - Production build passes; the GitHub Pages deployment succeeds.
 
 ### Not yet proven
@@ -133,7 +133,7 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ### 4. Honour paragraph spacing and indents — done (3 Dec 2026)
 
-**Status:** wired through and spot-checked on real files. `storyToHtml` writes space before/after, fixed or multiple line spacing, first-line indent (including negative hanging indents) and left/right indents as inline paragraph CSS. `parseRichText` reads them back, `layoutText` applies them to wrapping, baselines and justification, and the editor, PNG and PDF all honour them. Apache POI's `SampleBrochure.pub` and `SampleNewsletter.pub` exercise the path: their 1.25× line spacing (stored as 1524002) and 3.02 pt space after reach the editor model through `parseRichText`. Their other paragraph styles (1.2×, 1.5×, 6–9 pt) sit in non-default entries of the file's style table, which the importer does not yet apply; exact-point spacing, space before and non-zero indents have not appeared in any sample, and nothing has been compared against a Publisher-exported PDF.
+**Status:** wired through and spot-checked on real files. `storyToHtml` writes space before/after, fixed or multiple line spacing, first-line indent (including negative hanging indents) and left/right indents as inline paragraph CSS. `parseRichText` reads them back, `layoutText` applies them to wrapping, baselines and justification, and the editor, PNG and PDF all honour them. Apache POI's `SampleBrochure.pub` and `SampleNewsletter.pub` exercise the path: explicit 1.25× spacing (stored as 1524002) and a 3.02 pt space after reach the editor model through `parseRichText`, and paragraphs now resolve block 0x19 to their entry in the file's style table, adding 1.2×/1.5× spacing, 4.2–9 pt space after and hanging bullet indents. Exact-point spacing and space before have not appeared in any sample, and nothing has been compared against a Publisher-exported PDF.
 
 **Why it came first:** the highest fidelity gain per hour. Quill already parsed `lineSpacingPt`, `lineSpacingMultiple`, `spaceBeforeEmu`, `spaceAfterEmu` and `firstLineIndentEmu` (`src/format/pub/quill.ts`), but `storyToHtml` dropped them. Text-heavy newsletters reflowed noticeably without them.
 
