@@ -1,6 +1,6 @@
 # Presswork roadmap
 
-_Last updated: 2 December 2026._
+_Last updated: 3 December 2026._
 
 Presswork's editor and exports are usable. The open question is **import fidelity**: whether a real Publisher document from someone else's machine opens with its layout, text, pictures and fonts intact. This roadmap is ordered by how much each step increases trust in that answer.
 
@@ -21,11 +21,12 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - PNG and PDF exports share the same layout engine, metrics, justification, columns and clipping.
 - PDF landscape orientation, per-frame clipping and A5 output verified.
 - `.presswork` save/reopen and Page Setup (size, margins, background, scaled type) verified.
+- Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Spot-checked on Apache POI's real Publisher files: a 1.25× line spacing and 3.02 pt space after arrive intact in the editor model. Exact-point spacing, non-zero indents and non-default paragraph styles have not been exercised yet.
 - Production build passes; the GitHub Pages deployment succeeds.
 
 ### Not yet proven
 
-- No real-world `.pub` fixture corpus, and no comparison against Publisher-exported PDFs.
+- No committed `.pub` fixture corpus (a handful of Apache POI samples were used for spot checks), and no comparison against Publisher-exported PDFs.
 - No automated test suite.
 - The import report is counts-and-warnings only; it cannot say which frame on which page was lost.
 
@@ -41,6 +42,31 @@ A Publisher file is "trustworthy to open" when, for that file:
 6. A side-by-side comparison against Publisher's own PDF has been reviewed.
 
 Until all six hold for a representative set of files, treat import as best-effort, not dependable.
+
+## Value ranking
+
+The numbered steps below are ordered by how directly each one builds trust in an import. Judged instead by **value delivered per unit of work** — how quickly a real user stops seeing missing content — the order is:
+
+| # | Step | Effort | Why it ranks here |
+| --- | --- | --- | --- |
+| 1 | 1. Real-file corpus + ground-truth PDFs | S (waiting) | Nothing else can be evaluated without it. |
+| 2 | 3. Itemised report, labelled placeholders, honest limits | S–M | Cheapest trust win; needs no corpus; surfaces silent loss. |
+| 3 | 4. Paragraph spacing and indents | S | The data was already parsed; biggest text-fidelity gain per hour. **Done; spot-checked on real files.** |
+| 4 | 2. Page-by-page visual diff harness | M | Makes every later fidelity change measurable and regression-proof. |
+| 5 | 5. Merge master pages | M | Biggest remaining structural gap on multi-page documents. |
+| 6 | 7. Text fit instead of clipping | M | Invisible data loss; rank rises once the report shows how often. |
+| 7 | 10. Survive a hostile file (worker, guards, reported limits) | M | A frozen tab loses a user faster than a missing font. |
+| 8 | 6. Font honesty (disclose now, embed later) | S / L | Disclosure is cheap; PDF embedding is not. Split the item. |
+| 9 | 8. Rebuild tables | L | High visibility, only worth it if the corpus shows tables. |
+| 10 | 11. Finish the handoff (save in place, bleed, page ranges) | M–L | Matters after the first review, not during it. |
+| 11 | 9. Decode TIFF/WMF/EMF for real | L | Placeholders already cover the trust problem. |
+
+Two cheap items outside the numbered work:
+
+- **Add a `LICENSE`.** There is none today, so a colleague receiving the repository has no right to reuse it. MIT is one file.
+- **Ship one runnable sample `.pub`.** The live app has templates but nothing that exercises the headline feature, so a visitor cannot test an import without finding a file first.
+
+If only three things can happen this month: chase the files, ship the itemised report and placeholders, and wire paragraph spacing. Together they give an auditable demo and visibly better text without waiting on the corpus.
 
 ## Step 0 — build the fidelity corpus (blocking)
 
@@ -105,15 +131,15 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Touches:** `src/format/pub/index.ts`, `src/components/Dialogs.tsx`.
 
-### 4. Honour paragraph spacing and indents — S–M
+### 4. Honour paragraph spacing and indents — done (3 Dec 2026)
 
-**Why:** the highest fidelity gain per hour. Quill already parses `lineSpacingPt`, `lineSpacingMultiple`, `spaceBeforeEmu`, `spaceAfterEmu` and `firstLineIndentEmu` (`src/format/pub/quill.ts`), but `storyToHtml` drops them. Text-heavy newsletters reflow noticeably without them.
+**Status:** wired through and spot-checked on real files. `storyToHtml` writes space before/after, fixed or multiple line spacing, first-line indent (including negative hanging indents) and left/right indents as inline paragraph CSS. `parseRichText` reads them back, `layoutText` applies them to wrapping, baselines and justification, and the editor, PNG and PDF all honour them. Apache POI's `SampleBrochure.pub` and `SampleNewsletter.pub` exercise the path: their 1.25× line spacing (stored as 1524002) and 3.02 pt space after reach the editor model through `parseRichText`. Their other paragraph styles (1.2×, 1.5×, 6–9 pt) sit in non-default entries of the file's style table, which the importer does not yet apply; exact-point spacing, space before and non-zero indents have not appeared in any sample, and nothing has been compared against a Publisher-exported PDF.
 
-**Work:** carry those values into the imported HTML/model, including hanging indents for bullets. Verify against the corpus PDFs.
+**Why it came first:** the highest fidelity gain per hour. Quill already parsed `lineSpacingPt`, `lineSpacingMultiple`, `spaceBeforeEmu`, `spaceAfterEmu` and `firstLineIndentEmu` (`src/format/pub/quill.ts`), but `storyToHtml` dropped them. Text-heavy newsletters reflowed noticeably without them.
 
-**Done when:** paragraph rhythm and indents match the original on the newsletter fixture.
+**Still approximate:** bullet glyphs remain inline text rather than a real list, so the marker follows the paragraph indent but gets no list semantics.
 
-**Touches:** `src/format/pub/index.ts`, `src/format/pub/quill.ts`, `src/model/html.ts`.
+**Touches:** `src/format/pub/index.ts`, `src/model/html.ts`, `src/format/textRender.ts`, `src/format/textLayout.ts`, `src/export/`.
 
 ### 5. Merge master pages — M
 
@@ -190,9 +216,9 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ## Suggested sequence
 
-`0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11`
+`0 → 1 → 2 → 3 → 5 → 6 → 7 → 8 → 9 → 10 → 11` (item 4 done 3 Dec 2026)
 
-Items 3 and 4 can proceed in parallel with 1–2 once a single real file exists. Do not start 6–9 before the report makes their impact visible; otherwise it is impossible to tell whether they helped.
+Item 3 can proceed in parallel with 1–2. Do not start 6–9 before the report makes their impact visible; otherwise it is impossible to tell whether they helped.
 
 ## Deliberately not next
 

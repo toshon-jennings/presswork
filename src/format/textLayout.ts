@@ -23,11 +23,20 @@ function tokenize(text: string): string[] {
  * Wraps styled runs into lines. Whitespace is collapsed for measurement, but a
  * word that cannot fit on its own line is broken character by character.
  */
-export function wrapRuns(runs: TextRun[], maxWidth: number, measure: MeasureRun): PlacedLine[] {
+export function wrapRuns(
+  runs: TextRun[],
+  maxWidth: number,
+  measure: MeasureRun,
+  firstWidth = maxWidth,
+): PlacedLine[] {
   const lines: PlacedLine[] = [];
   let line: PlacedRun[] = [];
   let lineWidth = 0;
   const width = Math.max(1, maxWidth);
+  const firstLimit = Math.max(1, firstWidth);
+  // A paragraph's first line can be indented — or outdented for a hanging
+  // bullet — so it wraps at a different width than the lines below it.
+  const limit = () => (lines.length === 0 ? firstLimit : width);
 
   const pushLine = (hard = false) => {
     lines.push({ runs: line, width: lineWidth, hard });
@@ -37,13 +46,13 @@ export function wrapRuns(runs: TextRun[], maxWidth: number, measure: MeasureRun)
 
   const pushText = (text: string, run: TextRun) => {
     const w = measure(text, run);
-    if (lineWidth + w > width && lineWidth > 0) pushLine();
-    if (w > width && measure(text, run) > width && text.length > 1) {
+    if (lineWidth + w > limit() && lineWidth > 0) pushLine();
+    if (w > limit() && text.length > 1) {
       // Break an over-long word to fit.
       let chunk = "";
       for (const ch of text) {
         const cw = measure(chunk + ch, run);
-        if (cw > width && chunk) {
+        if (cw > limit() && chunk) {
           line.push({ text: chunk, run, width: measure(chunk, run) });
           lineWidth += measure(chunk, run);
           pushLine();
@@ -73,7 +82,7 @@ export function wrapRuns(runs: TextRun[], maxWidth: number, measure: MeasureRun)
         if (isSpace) {
           if (lineWidth === 0) continue;
           const w = measure(" ", run);
-          if (lineWidth + w > width) {
+          if (lineWidth + w > limit()) {
             pushLine();
             continue;
           }

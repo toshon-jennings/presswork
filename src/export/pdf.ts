@@ -311,8 +311,8 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
     const colX = obj.x + padding + column * (colW + gap);
     const yTop = columnY[column];
     const baseline = yTop + lineBaseline(entry);
-    const extra = justifyExtra(entry, colW);
-    let x = lineStartX(entry, colX, colW);
+    const extra = justifyExtra(entry);
+    let x = lineStartX(entry, colX);
 
     for (const placed of entry.line.runs) {
       const run = placed.run;
@@ -345,7 +345,7 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
         x += placed.width;
       }
     }
-    columnY[column] += entry.lineHeight + entry.spaceAfter;
+    columnY[column] += entry.spaceBefore + entry.lineHeight + entry.spaceAfter;
   });
 
   try {

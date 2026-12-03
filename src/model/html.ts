@@ -50,8 +50,16 @@ export interface TextParagraph {
   runs: TextRun[];
   /** Inline line-height multiplier from the paragraph's own CSS, if any. */
   lineHeight: number | null;
+  /** Absolute line box in document units, e.g. Publisher's "exactly" spacing. */
+  lineHeightPt: number | null;
+  /** Space before the paragraph in document units. */
+  spaceBefore: number;
   /** Space after the paragraph in document units. */
   spaceAfter: number;
+  /** First-line indent; a negative value hangs the first line (bullets). */
+  firstLineIndent: number;
+  leftIndent: number;
+  rightIndent: number;
 }
 
 const BLOCK_TAGS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE"]);
@@ -84,14 +92,69 @@ function lineHeightFactor(value: string): number | null {
   return null;
 }
 
-function marginBottomOf(el: HTMLElement): number {
-  const direct = cssLengthToUnits(el.style.marginBottom);
-  if (direct != null) return Math.max(0, direct);
-  const shorthand = el.style.margin;
-  if (!shorthand) return 0;
-  const parts = shorthand.trim().split(/\s+/);
-  const bottom = parts.length === 3 ? parts[2] : parts.length === 2 ? parts[1] : parts.length === 1 ? parts[0] : "";
-  return Math.max(0, cssLengthToUnits(bottom) ?? 0);
+interface BoxLengths {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+function expansionOf(value: string): BoxLengths {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const n = (index: number) => cssLengthToUnits(parts[index]) ?? 0;
+  if (parts.length === 1) {
+    const all = n(0);
+    return { top: all, right: all, bottom: all, left: all };
+  }
+  if (parts.length === 2) {
+    const vertical = n(0);
+    const horizontal = n(1);
+    return { top: vertical, right: horizontal, bottom: vertical, left: horizontal };
+  }
+  if (parts.length === 3) {
+    return { top: n(0), right: n(1), bottom: n(2), left: n(1) };
+  }
+  return { top: n(0), right: n(1), bottom: n(2), left: n(3) };
+}
+
+/** Paragraph margins, reading the shorthand first and longhands on top. */
+function marginsOf(el: HTMLElement): BoxLengths {
+  const shorthand = el.style.margin.trim();
+  const base: BoxLengths = shorthand
+    ? expansionOf(shorthand)
+    : { top: 0, right: 0, bottom: 0, left: 0 };
+  const longhand = (raw: string, fallback: number) => {
+    const value = cssLengthToUnits(raw);
+    return value != null ? value : fallback;
+  };
+  return {
+    top: longhand(el.style.marginTop, base.top),
+    right: longhand(el.style.marginRight, base.right),
+    bottom: longhand(el.style.marginBottom, base.bottom),
+    left: longhand(el.style.marginLeft, base.left),
+  };
+}
+
+function lineHeightOf(el: HTMLElement): { factor: number | null; absolute: number | null } {
+  const trimmed = el.style.lineHeight.trim();
+  const absolute = /(px|pt)$/i.test(trimmed) ? cssLengthToUnits(trimmed) : null;
+  if (absolute != null && absolute > 0) return { factor: null, absolute };
+  const factor = lineHeightFactor(trimmed);
+  return { factor: factor && factor > 0.2 && factor < 10 ? factor : null, absolute: null };
+}
+
+function emptyParagraph(align: Align): TextParagraph {
+  return {
+    align,
+    runs: [],
+    lineHeight: null,
+    lineHeightPt: null,
+    spaceBefore: 0,
+    spaceAfter: 0,
+    firstLineIndent: 0,
+    leftIndent: 0,
+    rightIndent: 0,
+  };
 }
 
 function parseAlign(value: string): Align | null {
@@ -110,16 +173,27 @@ function parseAlign(value: string): Align | null {
  * paragraph spacing mean the same thing everywhere.
  */
 export function parseRichText(html: string, baseAlign: Align = "left"): TextParagraph[] {
-  if (typeof document === "undefined") return [{ align: baseAlign, runs: [], lineHeight: null, spaceAfter: 0 }];
+  if (typeof document === "undefined") return [emptyParagraph(baseAlign)];
   const root = document.createElement("div");
   root.innerHTML = html;
 
   const paragraphs: TextParagraph[] = [];
-  let current: TextParagraph = { align: baseAlign, runs: [], lineHeight: null, spaceAfter: 0 };
+  let current: TextParagraph = emptyParagraph(baseAlign);
 
-  const startParagraph = (align: Align, lineHeight: number | null, spaceAfter: number) => {
+  const startParagraph = (el: HTMLElement, align: Align) => {
     if (current.runs.length) paragraphs.push(current);
-    current = { align, runs: [], lineHeight, spaceAfter };
+    const margins = marginsOf(el);
+    const line = lineHeightOf(el);
+    current = {
+      ...emptyParagraph(align),
+      lineHeight: line.factor,
+      lineHeightPt: line.absolute,
+      spaceBefore: Math.max(0, margins.top),
+      spaceAfter: Math.max(0, margins.bottom),
+      firstLineIndent: cssLengthToUnits(el.style.textIndent) ?? 0,
+      leftIndent: Math.max(0, margins.left),
+      rightIndent: Math.max(0, margins.right),
+    };
   };
 
   const addRun = (run: TextRun) => {
@@ -211,10 +285,10 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
     const childCtx = styleOf(el, ctx);
     const childAlign = el.style.textAlign ? (parseAlign(el.style.textAlign) ?? align) : align;
     if (BLOCK_TAGS.has(tag)) {
-      startParagraph(childAlign, lineHeightFactor(el.style.lineHeight), marginBottomOf(el));
+      startParagraph(el, childAlign);
       for (const child of Array.from(el.childNodes)) walk(child, childCtx, childAlign, true);
       if (current.runs.length) paragraphs.push(current);
-      current = { align: baseAlign, runs: [], lineHeight: null, spaceAfter: 0 };
+      current = emptyParagraph(baseAlign);
       return;
     }
     for (const child of Array.from(el.childNodes)) walk(child, childCtx, childAlign, inBlock);
@@ -224,7 +298,9 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
     walk(child, plain, baseAlign, false);
   }
   if (current.runs.length) paragraphs.push(current);
-  if (!paragraphs.length) paragraphs.push({ align: baseAlign, runs: [{ text: "", ...plain }], lineHeight: null, spaceAfter: 0 });
+  if (!paragraphs.length) {
+    paragraphs.push({ ...emptyParagraph(baseAlign), runs: [{ text: "", ...plain }] });
+  }
   return paragraphs;
 }
 
@@ -235,7 +311,7 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
  */
 export function htmlForDisplay(html: string): string {
   return html.replace(
-    /(font-size|letter-spacing|line-height|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?)(\s*:\s*)([^;"']+)/gi,
+    /(font-size|letter-spacing|line-height|text-indent|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?)(\s*:\s*)([^;"']+)/gi,
     (_match, prop: string, sep: string, value: string) =>
       `${prop}${sep}${value.replace(/(-?[\d.]+)pt\b/gi, "$1px")}`,
   );
@@ -245,7 +321,7 @@ export function htmlForDisplay(html: string): string {
 export function scaleHtmlLengths(html: string, factor: number): string {
   const round = (n: number) => Math.round(n * 100) / 100;
   return html.replace(
-    /(font-size|letter-spacing|line-height|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?)(\s*:\s*)([^;"']+)/gi,
+    /(font-size|letter-spacing|line-height|text-indent|margin(?:-(?:top|right|bottom|left))?|padding(?:-(?:top|right|bottom|left))?)(\s*:\s*)([^;"']+)/gi,
     (_match, prop: string, sep: string, value: string) =>
       `${prop}${sep}${value.replace(/(-?[\d.]+)(pt|px)\b/gi, (_m: string, n: string, unit: string) => `${round(Number(n) * factor)}${unit}`)}`,
   );

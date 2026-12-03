@@ -27,7 +27,7 @@ import {
   type VAlign,
 } from "../../model/types";
 import { parseContents, type ContentsResult, type ShapeInfo } from "./contents";
-import { parseQuill, type CharStyle, type QuillResult, type Story } from "./quill";
+import { parseQuill, type CharStyle, type ParaStyle, type QuillResult, type Story } from "./quill";
 import {
   parseEscherDelayStm,
   parseEscherStm,
@@ -435,7 +435,6 @@ function storyToHtml(
   for (const para of story.paragraphs) {
     const paraStyle = { ...defaultPara, ...para.style };
     const align = alignFromPublisher(paraStyle.align);
-    const alignCss = align && align !== "left" ? `text-align:${align};` : "";
     const bullet = paraStyle.bulletChar ? "\u2022 " : "";
     const runs: string[] = [];
     for (const span of para.spans) {
@@ -464,9 +463,54 @@ function storyToHtml(
       runs.push(css.length ? `<span style="${css.join(";")}">${safe}</span>` : safe);
     }
     if (!runs.length) continue;
-    parts.push(`<p style="${alignCss}margin:0">${bullet}${runs.join("")}</p>`);
+    parts.push(`<p style="${paragraphCss(paraStyle, align)}">${bullet}${runs.join("")}</p>`);
   }
   return parts.join("");
+}
+
+/**
+ * Publisher stores paragraph spacing and indents per paragraph. Writing them as
+ * inline CSS means the editor, PNG and PDF share one interpretation (see
+ * parseRichText). Values outside these ranges are almost certainly misparsed
+ * records, so they are skipped rather than allowed to wreck the layout.
+ */
+function paragraphCss(style: ParaStyle, align: Align | null): string {
+  const css = ["margin:0"];
+  if (align) css.push(`text-align:${align}`);
+
+  const spaceBefore = emuToPoints(style.spaceBeforeEmu);
+  if (spaceBefore > 0.01 && spaceBefore < 144) {
+    css.push(`margin-top:${round(spaceBefore, 2)}pt`);
+  }
+  const spaceAfter = emuToPoints(style.spaceAfterEmu);
+  if (spaceAfter > 0.01 && spaceAfter < 144) {
+    css.push(`margin-bottom:${round(spaceAfter, 2)}pt`);
+  }
+
+  if (style.lineSpacingPt && style.lineSpacingPt > 1 && style.lineSpacingPt < 400) {
+    css.push(`line-height:${round(style.lineSpacingPt, 2)}pt`);
+  } else if (
+    style.lineSpacingMultiple &&
+    style.lineSpacingMultiple > 0.5 &&
+    style.lineSpacingMultiple < 5
+  ) {
+    css.push(`line-height:${round(style.lineSpacingMultiple, 3)}`);
+  }
+
+  const firstLine = emuToPoints(style.firstLineIndentEmu);
+  if (Math.abs(firstLine) > 0.01 && Math.abs(firstLine) < 288) {
+    css.push(`text-indent:${round(firstLine, 2)}pt`);
+  }
+  const left = emuToPoints(style.leftIndentEmu);
+  if (left > 0.01 && left < 288) css.push(`margin-left:${round(left, 2)}pt`);
+  const right = emuToPoints(style.rightIndentEmu);
+  if (right > 0.01 && right < 288) css.push(`margin-right:${round(right, 2)}pt`);
+
+  return css.join(";");
+}
+
+function emuToPoints(value: number | undefined): number {
+  return value ? value / EMU_PER_POINT : 0;
 }
 
 function colorFromStyle(

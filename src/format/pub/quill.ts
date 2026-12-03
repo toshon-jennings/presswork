@@ -357,6 +357,10 @@ function getParagraphStyle(r: BinReader): ParaStyle {
         style.defaultCharStyleIndex = info.data;
         break;
       case 0x34:
+        // Publisher stores both forms as EMU-scale fixed point (the format's
+        // own quirk, documented by libmspub): bit 0 means exact spacing in
+        // eighths of an EMU, bit 1 a multiple in EMUs as if the font were
+        // 96pt. A 1.25 multiple arrives as 1524002, for example.
         if (info.data & 1) style.lineSpacingPt = ((info.data - 1) / 8) * (72 / EMUS_IN_INCH);
         else if (info.data & 2) style.lineSpacingMultiple = ((info.data - 2) / EMUS_IN_INCH) * (72 / 96);
         break;

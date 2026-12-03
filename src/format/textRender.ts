@@ -70,7 +70,13 @@ export interface LaidLine {
   lineHeight: number;
   ascent: number;
   descent: number;
+  /** Space above this line; only the first line of a paragraph has any. */
+  spaceBefore: number;
   spaceAfter: number;
+  /** Horizontal offset from the column's left edge, after paragraph indents. */
+  xOffset: number;
+  /** Width available to this line after paragraph indents. */
+  width: number;
   lastInPara: boolean;
   justify: boolean;
   spaces: number;
@@ -112,8 +118,13 @@ export function layoutText(
     ctx ? measureRun(ctx, text, run, obj) : text.length * (run.size ?? obj.style.fontSize) * 0.5;
 
   for (const para of paragraphs) {
+    const left = Math.max(0, para.leftIndent);
+    const right = Math.max(0, para.rightIndent);
+    const available = Math.max(20, colW - left - right);
+    const firstIndent = para.firstLineIndent;
+    const firstWidth = Math.max(20, available - firstIndent);
     const wrapped: PlacedLine[] = para.runs.length
-      ? wrapRuns(para.runs, colW, measure)
+      ? wrapRuns(para.runs, available, measure, firstWidth)
       : [{ runs: [], width: 0, hard: true }];
     const factor = para.lineHeight ?? obj.style.lineHeight;
     wrapped.forEach((line, index) => {
@@ -121,6 +132,7 @@ export function layoutText(
         ? Math.max(obj.style.fontSize, ...line.runs.map((r) => r.run.size ?? obj.style.fontSize))
         : obj.style.fontSize;
       const last = index === wrapped.length - 1;
+      const first = index === 0;
       let ascent = size * 0.8;
       let descent = size * 0.2;
       if (ctx) {
@@ -133,8 +145,10 @@ export function layoutText(
         descent = metrics.fontBoundingBoxDescent || descent;
       }
       // CSS advances by the specified line-height even when the font's ink box
-      // is taller; the glyphs simply overflow the line box.
-      const lineHeight = size * factor;
+      // is taller; the glyphs simply overflow the line box. "Exactly" spacing
+      // from Publisher is an absolute length, not a multiple.
+      const lineHeight =
+        para.lineHeightPt && para.lineHeightPt > 0 ? para.lineHeightPt : size * factor;
       lines.push({
         line,
         align: para.align,
@@ -142,7 +156,10 @@ export function layoutText(
         lineHeight,
         ascent,
         descent,
-        spaceAfter: last ? para.spaceAfter : 0,
+        spaceBefore: first ? Math.max(0, para.spaceBefore) : 0,
+        spaceAfter: last ? Math.max(0, para.spaceAfter) : 0,
+        xOffset: left + (first ? firstIndent : 0),
+        width: Math.max(1, available - (first ? firstIndent : 0)),
         lastInPara: last,
         justify: para.align === "justify" && !last && !line.hard,
         spaces: countSpaces(line),
@@ -150,7 +167,7 @@ export function layoutText(
     });
   }
 
-  const heights = lines.map((entry) => entry.lineHeight + entry.spaceAfter);
+  const heights = lines.map((entry) => entry.spaceBefore + entry.lineHeight + entry.spaceAfter);
   const totalHeight = heights.reduce((a, b) => a + b, 0);
   const count = Math.max(1, columns);
   const colForLine: number[] = [];
@@ -188,18 +205,20 @@ export function layoutText(
 }
 
 export function lineBaseline(entry: LaidLine): number {
-  return (entry.lineHeight - (entry.ascent + entry.descent)) / 2 + entry.ascent;
+  return entry.spaceBefore + (entry.lineHeight - (entry.ascent + entry.descent)) / 2 + entry.ascent;
 }
 
-export function lineStartX(entry: LaidLine, colX: number, colW: number): number {
-  if (entry.align === "center") return colX + (colW - entry.line.width) / 2;
-  if (entry.align === "right") return colX + (colW - entry.line.width);
-  return colX;
+export function lineStartX(entry: LaidLine, colX: number): number {
+  const x = colX + entry.xOffset;
+  const width = Math.max(0, entry.width);
+  if (entry.align === "center") return x + (width - entry.line.width) / 2;
+  if (entry.align === "right") return x + (width - entry.line.width);
+  return x;
 }
 
-export function justifyExtra(entry: LaidLine, colW: number): number {
+export function justifyExtra(entry: LaidLine): number {
   if (!entry.justify || entry.spaces <= 0) return 0;
-  return Math.max(0, (colW - entry.line.width) / entry.spaces);
+  return Math.max(0, (entry.width - entry.line.width) / entry.spaces);
 }
 
 export function objectTextMetrics(obj: TextObject): {
