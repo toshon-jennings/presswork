@@ -1,6 +1,6 @@
 # Presswork roadmap
 
-_Last updated: 3 December 2026._
+_Last updated: 4 December 2026._
 
 Presswork's editor and exports are usable. The open question is **import fidelity**: whether a real Publisher document from someone else's machine opens with its layout, text, pictures and fonts intact. This roadmap is ordered by how much each step increases trust in that answer.
 
@@ -21,7 +21,8 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - PNG and PDF exports share the same layout engine, metrics, justification, columns and clipping.
 - PDF landscape orientation, per-frame clipping and A5 output verified.
 - `.presswork` save/reopen and Page Setup (size, margins, background, scaled type) verified.
-- Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Spot-checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. The same style index restores each paragraph's named font and size. Exact-point spacing and space before have not been exercised yet.
+- Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. The same style index restores each paragraph's named font and size. Imported text with no spacing record now uses 1.2× single spacing instead of the editor's 1.35 default, removing unwanted leading and clipping. Exact-point spacing and space before have not been exercised yet.
+- Both samples were loaded into the editor and checked visually: referenced Gill Sans MT, Rockwell Condensed, Franklin Gothic and Sylfaen sizes reach the DOM, and hanging bullets sit 10.8–13.5 pt outside their text block. Missing fonts substitute, linked text frames repeat the full story in every column, and text autofit is still absent, so tight frames can still clip.
 - Production build passes; the GitHub Pages deployment succeeds.
 
 ### Not yet proven
@@ -131,13 +132,13 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Touches:** `src/format/pub/index.ts`, `src/components/Dialogs.tsx`.
 
-### 4. Honour paragraph spacing and indents — done (3 Dec 2026)
+### 4. Honour paragraph spacing and indents — done (4 Dec 2026)
 
-**Status:** wired through and spot-checked on real files. `storyToHtml` writes space before/after, fixed or multiple line spacing, first-line indent (including negative hanging indents) and left/right indents as inline paragraph CSS. `parseRichText` reads them back, `layoutText` applies them to wrapping, baselines and justification, and the editor, PNG and PDF all honour them. Apache POI's `SampleBrochure.pub` and `SampleNewsletter.pub` exercise the path: explicit 1.25× spacing (stored as 1524002) and a 3.02 pt space after reach the editor model through `parseRichText`, and paragraphs now resolve block 0x19 to their entry in the file's style table, adding 1.2×/1.5× spacing, 4.2–9 pt space after and hanging bullet indents. Exact-point spacing and space before have not appeared in any sample, and nothing has been compared against a Publisher-exported PDF.
+**Status:** wired through and checked on real files. `storyToHtml` writes space before/after, fixed or multiple line spacing, first-line indent (including negative hanging indents) and left/right indents as inline paragraph CSS. `parseRichText` reads them back, `layoutText` applies them to wrapping, baselines and justification, and the editor, PNG and PDF all honour them. Apache POI's `SampleBrochure.pub` and `SampleNewsletter.pub` exercise the path: explicit 1.25× spacing (stored as 1524002) and a 3.02 pt space after reach the editor model through `parseRichText`, and paragraphs now resolve block 0x19 to their entry in the file's style table, adding 1.2×/1.5× spacing, 4.2–9 pt space after and hanging bullet indents. Imported text with no spacing record now defaults to 1.2× single spacing instead of the editor's 1.35, so unspecified paragraphs no longer gain leading or clip tight frames. Exact-point spacing and space before have not appeared in any sample, and nothing has been compared against a Publisher-exported PDF.
 
 **Why it came first:** the highest fidelity gain per hour. Quill already parsed `lineSpacingPt`, `lineSpacingMultiple`, `spaceBeforeEmu`, `spaceAfterEmu` and `firstLineIndentEmu` (`src/format/pub/quill.ts`), but `storyToHtml` dropped them. Text-heavy newsletters reflowed noticeably without them.
 
-**Still approximate:** bullet glyphs remain inline text rather than a real list, so the marker follows the paragraph indent but gets no list semantics.
+**Still approximate:** bullet glyphs remain inline text rather than a real list, so the marker follows the paragraph indent but gets no list semantics. Reference fonts are not installed on every machine: the sample check substituted Gill Sans MT and Rockwell Condensed, changing wrapping. Linked text frames also still repeat the whole story in each column, and autofit is not implemented, so tight frames can still clip.
 
 **Touches:** `src/format/pub/index.ts`, `src/model/html.ts`, `src/format/textRender.ts`, `src/format/textLayout.ts`, `src/export/`.
 

@@ -40,6 +40,11 @@ import {
 } from "./escher";
 
 const EMU_PER_POINT = 12700;
+/**
+ * Publisher's "single" spacing. The editor's 1.35 default adds leading the
+ * source file never asked for, which clips tightly filled text frames.
+ */
+const PUBLISHER_SINGLE_LINE_HEIGHT = 1.2;
 
 export class PubImportError extends Error {}
 
@@ -401,6 +406,7 @@ function buildTextObject(args: TextBuildArgs): SceneObject {
     ...DEFAULT_TEXT_STYLE,
     fontFamily: fontName || "Arial",
     fontSize: Math.max(4, Math.min(300, base.textSizePt ?? 12)),
+    lineHeight: PUBLISHER_SINGLE_LINE_HEIGHT,
     color: colorFromStyle(base, quill, palette) ?? "#1e1b16",
     align: align ?? "left",
     valign,

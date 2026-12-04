@@ -27,7 +27,7 @@ export function wrapRuns(
   runs: TextRun[],
   maxWidth: number,
   measure: MeasureRun,
-  firstWidth = maxWidth,
+  firstWidth: number,
 ): PlacedLine[] {
   const lines: PlacedLine[] = [];
   let line: PlacedRun[] = [];

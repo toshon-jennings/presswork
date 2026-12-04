@@ -99,39 +99,13 @@ interface BoxLengths {
   left: number;
 }
 
-function expansionOf(value: string): BoxLengths {
-  const parts = value.trim().split(/\s+/).filter(Boolean);
-  const n = (index: number) => cssLengthToUnits(parts[index]) ?? 0;
-  if (parts.length === 1) {
-    const all = n(0);
-    return { top: all, right: all, bottom: all, left: all };
-  }
-  if (parts.length === 2) {
-    const vertical = n(0);
-    const horizontal = n(1);
-    return { top: vertical, right: horizontal, bottom: vertical, left: horizontal };
-  }
-  if (parts.length === 3) {
-    return { top: n(0), right: n(1), bottom: n(2), left: n(1) };
-  }
-  return { top: n(0), right: n(1), bottom: n(2), left: n(3) };
-}
-
-/** Paragraph margins, reading the shorthand first and longhands on top. */
+/** Paragraph margins. The CSSOM expands shorthand into these longhands. */
 function marginsOf(el: HTMLElement): BoxLengths {
-  const shorthand = el.style.margin.trim();
-  const base: BoxLengths = shorthand
-    ? expansionOf(shorthand)
-    : { top: 0, right: 0, bottom: 0, left: 0 };
-  const longhand = (raw: string, fallback: number) => {
-    const value = cssLengthToUnits(raw);
-    return value != null ? value : fallback;
-  };
   return {
-    top: longhand(el.style.marginTop, base.top),
-    right: longhand(el.style.marginRight, base.right),
-    bottom: longhand(el.style.marginBottom, base.bottom),
-    left: longhand(el.style.marginLeft, base.left),
+    top: cssLengthToUnits(el.style.marginTop) ?? 0,
+    right: cssLengthToUnits(el.style.marginRight) ?? 0,
+    bottom: cssLengthToUnits(el.style.marginBottom) ?? 0,
+    left: cssLengthToUnits(el.style.marginLeft) ?? 0,
   };
 }
 
