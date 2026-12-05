@@ -20,6 +20,7 @@ import {
   DEFAULT_TEXT_STYLE,
   NO_FILL,
   NO_STROKE,
+  fontStack,
   type Align,
   type FillStyle,
   type SceneObject,
@@ -191,6 +192,13 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   }
   if (!pageSeqNums.length) pageSeqNums = [0];
 
+  // A file with no page shape lists at all still needs its shapes placed. An
+  // empty page in a file that has real page structure must stay empty instead
+  // of receiving every shape in the document.
+  const hasPageShapes = pageSeqNums.some(
+    (seq) => (contents.pages.get(seq)?.shapeSeqNums.length ?? 0) > 0,
+  );
+
   let textBoxes = 0;
   let shapeCount = 0;
   let imageCount = 0;
@@ -199,6 +207,20 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   const fonts = new Set<string>();
   const issues: PubIssue[] = [];
   const pages: PubPageReport[] = [];
+
+  // Linked frames share one story. Flow it across them before building any
+  // page so each frame receives its own slice instead of the whole text.
+  const flowedHtml = buildFlows(
+    contents,
+    quill,
+    palette,
+    escher,
+    pageSeqNums,
+    childrenOf,
+    pageW,
+    pageH,
+    fonts,
+  );
 
   pageSeqNums.forEach((seqNum, index) => {
     const info = contents.pages.get(seqNum);
@@ -234,7 +256,7 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
       if (kids) for (const kid of kids) if (kid.seqNum != null) collect(kid.seqNum);
     };
     for (const seq of ordered) collect(seq);
-    if (!list.length) for (const seq of escher.shapes.keys()) list.push(seq);
+    if (!list.length && !hasPageShapes) for (const seq of escher.shapes.keys()) list.push(seq);
 
     for (let listIndex = 0; listIndex < list.length; listIndex++) {
       const seq = list[listIndex];
@@ -253,7 +275,7 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
       if (!esc && !shapeInfo) continue;
 
       const story = shapeInfo?.textId != null ? quill.texts.get(shapeInfo.textId) : undefined;
-      const storyHtml = story ? storyToHtml(story, quill, palette, fonts) : "";
+      const storyHtml = story ? (flowedHtml.get(seq) ?? storyToHtml(story, quill, palette, fonts)) : "";
 
       const rect = geometry(esc, shapeInfo, pageW, pageH);
       if (!rect) continue;
@@ -456,31 +478,7 @@ interface TextBuildArgs {
 
 function buildTextObject(args: TextBuildArgs): TextObject {
   const { shapeInfo, esc, story, html, x, y, w, h, rotation, fill, line, shadow, quill, palette, fonts } = args;
-  const firstPara = story?.paragraphs[0];
-  const defaultChar = defaultCharacterStyle(quill, firstPara?.style);
-  const firstSpan = firstPara?.spans[0];
-  const base = { ...defaultChar, ...(firstSpan?.style ?? {}) };
-  const fontName = cleanFontName(base.fontIndex != null ? quill.fonts[base.fontIndex] : undefined);
-  if (fontName) fonts.add(fontName);
-  const defaultPara = defaultParagraphStyle(quill, firstPara?.style);
-  const align = alignFromPublisher({ ...defaultPara, ...(firstPara?.style ?? {}) }.align);
-  const valign: VAlign = shapeInfo?.valign === 1 ? "middle" : shapeInfo?.valign === 2 ? "bottom" : "top";
-  const padding = Math.max(
-    0,
-    Math.min(36, ((esc?.marginsEmu?.left ?? 36576) / EMU_PER_POINT) || 0),
-  );
-  const style: TextStyle = {
-    ...DEFAULT_TEXT_STYLE,
-    fontFamily: fontName || "Arial",
-    fontSize: Math.max(4, Math.min(300, base.textSizePt ?? 12)),
-    lineHeight: PUBLISHER_SINGLE_LINE_HEIGHT,
-    color: colorFromStyle(base, quill, palette) ?? "#1e1b16",
-    align: align ?? "left",
-    valign,
-    padding,
-    columns: Math.max(1, Math.min(6, esc?.numColumns ?? 1)),
-    columnGap: esc?.columnSpacingEmu ? esc.columnSpacingEmu / EMU_PER_POINT : 14,
-  };
+  const style = textStyleFor(shapeInfo, esc, story, quill, palette, fonts);
   return textObject({
     x,
     y,
@@ -495,6 +493,42 @@ function buildTextObject(args: TextBuildArgs): TextObject {
     shadow,
     radius: 0,
   });
+}
+
+/** Frame-level text style, shared by the normal import and linked-frame flow. */
+function textStyleFor(
+  shapeInfo: ShapeInfo | undefined,
+  esc: EscherShape | undefined,
+  story: Story | undefined,
+  quill: QuillResult,
+  palette: { r: number; g: number; b: number }[],
+  fonts: Set<string>,
+): TextStyle {
+  const firstPara = story?.paragraphs[0];
+  const defaultChar = defaultCharacterStyle(quill, firstPara?.style);
+  const firstSpan = firstPara?.spans[0];
+  const base = { ...defaultChar, ...(firstSpan?.style ?? {}) };
+  const fontName = cleanFontName(base.fontIndex != null ? quill.fonts[base.fontIndex] : undefined);
+  if (fontName) fonts.add(fontName);
+  const defaultPara = defaultParagraphStyle(quill, firstPara?.style);
+  const align = alignFromPublisher({ ...defaultPara, ...(firstPara?.style ?? {}) }.align);
+  const valign: VAlign = shapeInfo?.valign === 1 ? "middle" : shapeInfo?.valign === 2 ? "bottom" : "top";
+  const padding = Math.max(
+    0,
+    Math.min(36, ((esc?.marginsEmu?.left ?? 36576) / EMU_PER_POINT) || 0),
+  );
+  return {
+    ...DEFAULT_TEXT_STYLE,
+    fontFamily: fontName || "Arial",
+    fontSize: Math.max(4, Math.min(300, base.textSizePt ?? 12)),
+    lineHeight: PUBLISHER_SINGLE_LINE_HEIGHT,
+    color: colorFromStyle(base, quill, palette) ?? "#1e1b16",
+    align: align ?? "left",
+    valign,
+    padding,
+    columns: Math.max(1, Math.min(6, esc?.numColumns ?? 1)),
+    columnGap: esc?.columnSpacingEmu ? esc.columnSpacingEmu / EMU_PER_POINT : 14,
+  };
 }
 
 function storyToHtml(
@@ -514,31 +548,37 @@ function storyToHtml(
       const style = { ...defaultChar, ...span.style };
       const text = span.text.replace(/\r/g, "").replace(/\n+$/g, "");
       if (!text) continue;
-      const css: string[] = [];
       const family = cleanFontName(style.fontIndex != null ? quill.fonts[style.fontIndex] : undefined);
-      if (family) {
-        fonts.add(family);
-        css.push(`font-family:'${family.replace(/'/g, "")}', sans-serif`);
-      }
-      if (style.textSizePt && style.textSizePt > 0) {
-        css.push(`font-size:${round(style.textSizePt, 2)}pt`);
-      }
-      const color = colorFromStyle(style, quill, palette);
-      if (color) css.push(`color:${color}`);
-      if (style.bold) css.push("font-weight:700");
-      if (style.italic) css.push("font-style:italic");
-      if (style.underline) css.push("text-decoration:underline");
-      if (style.superSubType === 1) css.push("vertical-align:super;font-size:0.72em");
-      else if (style.superSubType === 2) css.push("vertical-align:sub;font-size:0.72em");
-      if (style.allCaps) css.push("text-transform:uppercase");
-      else if (style.smallCaps) css.push("font-variant:small-caps");
+      if (family) fonts.add(family);
+      const css = characterCss(style, family, quill, palette);
       const safe = escapeHtml(text).replace(/\n/g, "<br>");
-      runs.push(css.length ? `<span style="${css.join(";")}">${safe}</span>` : safe);
+      runs.push(css ? `<span style="${css}">${safe}</span>` : safe);
     }
     if (!runs.length) continue;
     parts.push(`<p style="${paragraphCss(paraStyle, align)}">${bullet}${runs.join("")}</p>`);
   }
   return parts.join("");
+}
+
+function characterCss(
+  style: CharStyle,
+  family: string,
+  quill: QuillResult,
+  palette: { r: number; g: number; b: number }[],
+): string {
+  const css: string[] = [];
+  if (family) css.push(`font-family:'${family.replace(/'/g, "")}', sans-serif`);
+  if (style.textSizePt && style.textSizePt > 0) css.push(`font-size:${round(style.textSizePt, 2)}pt`);
+  const color = colorFromStyle(style, quill, palette);
+  if (color) css.push(`color:${color}`);
+  if (style.bold) css.push("font-weight:700");
+  if (style.italic) css.push("font-style:italic");
+  if (style.underline) css.push("text-decoration:underline");
+  if (style.superSubType === 1) css.push("vertical-align:super;font-size:0.72em");
+  else if (style.superSubType === 2) css.push("vertical-align:sub;font-size:0.72em");
+  if (style.allCaps) css.push("text-transform:uppercase");
+  else if (style.smallCaps) css.push("font-variant:small-caps");
+  return css.join(";");
 }
 
 /**
@@ -838,4 +878,484 @@ function picturePlaceholder(args: {
     fill: solid("#f7f1e6"),
     stroke: stroke("#c2571f", 0.75, "dash"),
   });
+}
+
+interface FlowFrame {
+  seqNum: number;
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  style: TextStyle;
+}
+
+interface FlowRun {
+  text: string;
+  css: string;
+  font: string;
+  size: number;
+}
+
+type FlowTokenKind = "word" | "space" | "hard";
+
+interface FlowToken {
+  text: string;
+  run: FlowRun;
+  start: number;
+  end: number;
+  kind: FlowTokenKind;
+}
+
+interface FlowParagraph {
+  runs: FlowRun[];
+  tokens: FlowToken[];
+  align: Align;
+  spaceBefore: number;
+  spaceAfter: number;
+  lineHeightFactor: number;
+  lineHeightPt: number | null;
+  firstLineIndent: number;
+  leftIndent: number;
+  rightIndent: number;
+  bullet: string;
+  bulletFont: string;
+  defaultSize: number;
+}
+
+interface FlowLine {
+  start: number;
+  end: number;
+  height: number;
+  /** True when this is the paragraph's final line. */
+  last: boolean;
+  /** True only when this line starts the paragraph, not a continuation. */
+  first: boolean;
+  nextTokenIndex: number;
+}
+
+interface FlowChunk {
+  paragraph: FlowParagraph;
+  start: number;
+  end: number;
+  first: boolean;
+  last: boolean;
+}
+
+/**
+ * Publisher links text frames by giving them the same story id. Group those
+ * frames, order them the way a reader meets them, and flow the story across
+ * them once, so columns continue the text instead of each repeating it.
+ */
+function buildFlows(
+  contents: ContentsResult,
+  quill: QuillResult,
+  palette: { r: number; g: number; b: number }[],
+  escher: EscherResult,
+  pageSeqNums: number[],
+  childrenOf: Map<number, EscherElement[]>,
+  pageW: number,
+  pageH: number,
+  fonts: Set<string>,
+): Map<number, string> {
+  const pageOf = new Map<number, number>();
+  const visit = (seq: number, page: number) => {
+    if (pageOf.has(seq)) return;
+    pageOf.set(seq, page);
+    for (const child of childrenOf.get(seq) ?? []) {
+      if (child.seqNum != null) visit(child.seqNum, page);
+    }
+  };
+  pageSeqNums.forEach((seqNum, page) => {
+    const info = contents.pages.get(seqNum);
+    for (const seq of info?.shapeSeqNums ?? []) visit(seq, page);
+  });
+
+  const chains = new Map<number, number[]>();
+  for (const [seq, info] of contents.shapeInfos) {
+    if (info.textId == null || !pageOf.has(seq)) continue;
+    const list = chains.get(info.textId);
+    if (list) list.push(seq);
+    else chains.set(info.textId, [seq]);
+  }
+
+  const html = new Map<number, string>();
+  for (const [textId, seqs] of chains) {
+    if (seqs.length < 2) continue;
+    const story = quill.texts.get(textId);
+    if (!story) continue;
+    const frames: FlowFrame[] = [];
+    for (const seq of seqs) {
+      const info = contents.shapeInfos.get(seq);
+      if (!info) continue;
+      const esc = escher.shapes.get(seq);
+      const rect = geometry(esc, info, pageW, pageH);
+      if (!rect) continue;
+      frames.push({
+        seqNum: seq,
+        page: pageOf.get(seq) ?? 0,
+        ...rect,
+        style: textStyleFor(info, esc, story, quill, palette, fonts),
+      });
+    }
+    if (frames.length < 2) continue;
+    frames.sort(
+      (a, b) => a.page - b.page || a.y - b.y || a.x - b.x || a.seqNum - b.seqNum,
+    );
+    const flow = flowStory(story, quill, palette, frames, fonts);
+    frames.forEach((frame, index) => html.set(frame.seqNum, flow.html[index] ?? ""));
+  }
+  return html;
+}
+
+function flowStory(
+  story: Story,
+  quill: QuillResult,
+  palette: { r: number; g: number; b: number }[],
+  frames: FlowFrame[],
+  fonts: Set<string>,
+): { html: string[] } {
+  const paragraphs = resolveFlowParagraphs(story, quill, palette, frames[0].style, fonts);
+  if (!paragraphs.length) return { html: frames.map(() => "") };
+
+  const ctx = metricsContext();
+  const out: string[] = [];
+  let pIndex = 0;
+  let tokenIndex = 0;
+
+  for (let f = 0; f < frames.length; f++) {
+    const capacity = flowCapacity(frames[f]);
+    const chunks: FlowChunk[] = [];
+    let used = 0;
+
+    while (pIndex < paragraphs.length) {
+      const paragraph = paragraphs[pIndex];
+      const lines = wrapFlowParagraph(paragraph, tokenIndex, capacity.colW, ctx);
+      if (!lines.length) {
+        pIndex += 1;
+        tokenIndex = 0;
+        continue;
+      }
+
+      let consumed = 0;
+      while (consumed < lines.length) {
+        const line = lines[consumed];
+        const before = line.first ? paragraph.spaceBefore : 0;
+        const after = line.last ? paragraph.spaceAfter : 0;
+        if (used > 0 && used + before + line.height + after > capacity.height) break;
+        used += before + line.height + after;
+        consumed += 1;
+      }
+      if (!consumed) break;
+
+      const firstLine = lines[0];
+      const lastLine = lines[consumed - 1];
+      chunks.push({
+        paragraph,
+        start: firstLine.start,
+        end: lastLine.end,
+        first: firstLine.first,
+        last: lastLine.last,
+      });
+      tokenIndex = lastLine.nextTokenIndex;
+      if (lastLine.last) {
+        pIndex += 1;
+        tokenIndex = 0;
+      }
+      if (used >= capacity.height) break;
+    }
+
+    out.push(renderFlowFrame(chunks));
+    if (pIndex >= paragraphs.length) break;
+  }
+
+  if (pIndex < paragraphs.length && out.length) {
+    out[out.length - 1] += renderFlowRemainder(paragraphs, pIndex, tokenIndex);
+  }
+  return { html: out };
+}
+
+function flowCapacity(frame: FlowFrame): { colW: number; height: number } {
+  const padding = frame.style.padding;
+  const boxW = Math.max(8, frame.w - padding * 2);
+  const boxH = Math.max(8, frame.h - padding * 2);
+  const columns = Math.max(1, Math.min(6, frame.style.columns || 1));
+  const gap = frame.style.columnGap || 0;
+  const colW = columns > 1 ? Math.max(20, (boxW - gap * (columns - 1)) / columns) : boxW;
+  return { colW, height: boxH * columns };
+}
+
+function resolveFlowParagraphs(
+  story: Story,
+  quill: QuillResult,
+  palette: { r: number; g: number; b: number }[],
+  base: TextStyle,
+  fonts: Set<string>,
+): FlowParagraph[] {
+  const out: FlowParagraph[] = [];
+  for (const para of story.paragraphs) {
+    const paraStyle = { ...defaultParagraphStyle(quill, para.style), ...para.style };
+    const defaultChar = defaultCharacterStyle(quill, para.style);
+    const runs: FlowRun[] = [];
+    for (const span of para.spans) {
+      const style = { ...defaultChar, ...span.style };
+      const text = span.text.replace(/\r/g, "").replace(/\n+$/g, "");
+      if (!text) continue;
+      const fontName = cleanFontName(style.fontIndex != null ? quill.fonts[style.fontIndex] : undefined);
+      if (fontName) fonts.add(fontName);
+      const family = fontName || base.fontFamily;
+      const size = style.textSizePt && style.textSizePt > 0 ? style.textSizePt : base.fontSize;
+      const font = `${style.italic ? "italic " : ""}${style.bold ? "700 " : ""}${size}px ${fontStack(family)}`;
+      runs.push({
+        text,
+        css: characterCss(style, fontName, quill, palette),
+        font,
+        size,
+      });
+    }
+    if (!runs.length) continue;
+
+    const spaceBefore = emuToPoints(paraStyle.spaceBeforeEmu);
+    const spaceAfter = emuToPoints(paraStyle.spaceAfterEmu);
+    const firstLine = emuToPoints(paraStyle.firstLineIndentEmu);
+    const left = emuToPoints(paraStyle.leftIndentEmu);
+    const right = emuToPoints(paraStyle.rightIndentEmu);
+    const linePt = paraStyle.lineSpacingPt;
+    const multiple = paraStyle.lineSpacingMultiple;
+
+    out.push({
+      runs,
+      tokens: tokenizeFlowParagraph(runs),
+      align: alignFromPublisher(paraStyle.align) ?? base.align,
+      spaceBefore: spaceBefore > 0.01 && spaceBefore < 144 ? spaceBefore : 0,
+      spaceAfter: spaceAfter > 0.01 && spaceAfter < 144 ? spaceAfter : 0,
+      lineHeightFactor: multiple && multiple > 0.5 && multiple < 5 ? multiple : base.lineHeight,
+      lineHeightPt: linePt && linePt > 1 && linePt < 400 ? linePt : null,
+      firstLineIndent:
+        Math.abs(firstLine) > 0.01 && Math.abs(firstLine) < 288 ? firstLine : 0,
+      leftIndent: left > 0.01 && left < 288 ? left : 0,
+      rightIndent: right > 0.01 && right < 288 ? right : 0,
+      bullet: paraStyle.bulletChar ? "\u2022 " : "",
+      bulletFont: `${base.italic ? "italic " : ""}${base.bold ? "700 " : ""}${base.fontSize}px ${fontStack(base.fontFamily)}`,
+      defaultSize: base.fontSize,
+    });
+  }
+  return out;
+}
+
+function tokenizeFlowParagraph(runs: FlowRun[]): FlowToken[] {
+  const tokens: FlowToken[] = [];
+  let offset = 0;
+  for (const run of runs) {
+    const text = run.text;
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === "\n") {
+        tokens.push({ text: "\n", run, start: offset + i, end: offset + i + 1, kind: "hard" });
+        i += 1;
+        continue;
+      }
+      if (/\s/.test(ch)) {
+        let j = i + 1;
+        while (j < text.length && /\s/.test(text[j]) && text[j] !== "\n") j += 1;
+        tokens.push({ text: text.slice(i, j), run, start: offset + i, end: offset + j, kind: "space" });
+        i = j;
+        continue;
+      }
+      let j = i + 1;
+      while (j < text.length && !/\s/.test(text[j])) j += 1;
+      tokens.push({ text: text.slice(i, j), run, start: offset + i, end: offset + j, kind: "word" });
+      i = j;
+    }
+    offset += text.length;
+  }
+  return tokens;
+}
+
+function measureFlowText(
+  ctx: CanvasRenderingContext2D | null,
+  text: string,
+  font: string,
+  size: number,
+): number {
+  if (!ctx) return text.length * size * 0.5;
+  ctx.font = font;
+  setCanvasLetterSpacing(ctx, 0);
+  return ctx.measureText(text).width;
+}
+
+/**
+ * Wraps from a token index so a paragraph split across frames can continue at
+ * the next frame's width. Soft breaks are left as spaces; the editor re-wraps
+ * the fragment naturally.
+ */
+function wrapFlowParagraph(
+  paragraph: FlowParagraph,
+  startToken: number,
+  colW: number,
+  ctx: CanvasRenderingContext2D | null,
+): FlowLine[] {
+  const tokens = paragraph.tokens;
+  const available = Math.max(20, colW - paragraph.leftIndent - paragraph.rightIndent);
+  const lines: FlowLine[] = [];
+  let index = startToken;
+  let firstLine = true;
+
+  while (index < tokens.length) {
+    const limit = Math.max(
+      20,
+      available - (firstLine && startToken === 0 ? paragraph.firstLineIndent : 0),
+    );
+    let width = 0;
+    let start = -1;
+    let end = -1;
+    let maxSize = paragraph.defaultSize;
+    let consumed = false;
+
+    if (firstLine && startToken === 0 && paragraph.bullet) {
+      width = measureFlowText(ctx, paragraph.bullet, paragraph.bulletFont, paragraph.defaultSize);
+      start = 0;
+      end = 0;
+    }
+
+    while (index < tokens.length) {
+      const token = tokens[index];
+      if (token.kind === "hard") {
+        if (start < 0) {
+          start = token.start;
+          end = token.start;
+        }
+        index += 1;
+        consumed = true;
+        break;
+      }
+      const tokenWidth = measureFlowText(ctx, token.text, token.run.font, token.run.size);
+      if (token.kind === "space") {
+        if (start < 0) {
+          index += 1;
+          continue;
+        }
+        if (width + tokenWidth <= limit) {
+          width += tokenWidth;
+          end = token.end;
+          maxSize = Math.max(maxSize, token.run.size);
+          index += 1;
+          consumed = true;
+          continue;
+        }
+        // Keep the space with this line so words do not merge when the
+        // fragment is re-wrapped by the editor.
+        end = token.end;
+        index += 1;
+        consumed = true;
+        break;
+      }
+      if (start < 0) {
+        start = token.start;
+        end = token.end;
+        width = tokenWidth;
+        maxSize = Math.max(maxSize, token.run.size);
+        index += 1;
+        consumed = true;
+        continue;
+      }
+      if (width + tokenWidth <= limit) {
+        width += tokenWidth;
+        end = token.end;
+        maxSize = Math.max(maxSize, token.run.size);
+        index += 1;
+        consumed = true;
+        continue;
+      }
+      break;
+    }
+
+    if (!consumed && start < 0) break;
+    const last = index >= tokens.length;
+    lines.push({
+      start: start < 0 ? 0 : start,
+      end: end < 0 ? 0 : end,
+      height:
+        paragraph.lineHeightPt ?? Math.max(paragraph.defaultSize, maxSize) * paragraph.lineHeightFactor,
+      last,
+      first: firstLine && startToken === 0,
+      nextTokenIndex: index,
+    });
+    firstLine = false;
+    if (last) break;
+  }
+
+  return lines;
+}
+
+function renderFlowFrame(chunks: FlowChunk[]): string {
+  return chunks
+    .map((chunk) => {
+      const paragraph = chunk.paragraph;
+      const css = flowParagraphCss(paragraph, chunk.first, chunk.last);
+      const bullet = chunk.first ? paragraph.bullet : "";
+      const body = `${escapeHtml(bullet)}${paragraphSlice(paragraph, chunk.start, chunk.end)}`;
+      return `<p style="${css}">${body || "<br>"}</p>`;
+    })
+    .join("");
+}
+
+function flowParagraphCss(paragraph: FlowParagraph, first: boolean, last: boolean): string {
+  const css = ["margin:0", `text-align:${paragraph.align}`];
+  if (first && paragraph.spaceBefore > 0) {
+    css.push(`margin-top:${round(paragraph.spaceBefore, 2)}pt`);
+  }
+  if (last && paragraph.spaceAfter > 0) {
+    css.push(`margin-bottom:${round(paragraph.spaceAfter, 2)}pt`);
+  }
+  if (paragraph.lineHeightPt) {
+    css.push(`line-height:${round(paragraph.lineHeightPt, 2)}pt`);
+  } else {
+    css.push(`line-height:${round(paragraph.lineHeightFactor, 3)}`);
+  }
+  if (first && Math.abs(paragraph.firstLineIndent) > 0.01) {
+    css.push(`text-indent:${round(paragraph.firstLineIndent, 2)}pt`);
+  }
+  if (paragraph.leftIndent > 0) css.push(`margin-left:${round(paragraph.leftIndent, 2)}pt`);
+  if (paragraph.rightIndent > 0) css.push(`margin-right:${round(paragraph.rightIndent, 2)}pt`);
+  return css.join(";");
+}
+
+function paragraphSlice(paragraph: FlowParagraph, start: number, end: number): string {
+  const parts: string[] = [];
+  let offset = 0;
+  for (const run of paragraph.runs) {
+    const runStart = offset;
+    const runEnd = offset + run.text.length;
+    offset = runEnd;
+    const from = Math.max(start, runStart);
+    const to = Math.min(end, runEnd);
+    if (to <= from) continue;
+    const text = run.text.slice(from - runStart, to - runStart);
+    if (!text) continue;
+    const safe = escapeHtml(text).replace(/\n/g, "<br>");
+    parts.push(run.css ? `<span style="${run.css}">${safe}</span>` : safe);
+  }
+  return parts.join("");
+}
+
+function renderFlowRemainder(
+  paragraphs: FlowParagraph[],
+  pIndex: number,
+  tokenIndex: number,
+): string {
+  const parts: string[] = [];
+  for (let index = pIndex; index < paragraphs.length; index += 1) {
+    const paragraph = paragraphs[index];
+    const start = index === pIndex ? (paragraph.tokens[tokenIndex]?.start ?? 0) : 0;
+    const end = paragraph.runs.reduce((sum, run) => sum + run.text.length, 0);
+    if (end <= start) continue;
+    const atStart = index !== pIndex || tokenIndex === 0;
+    const css = flowParagraphCss(paragraph, atStart, index === paragraphs.length - 1);
+    const bullet = atStart ? paragraph.bullet : "";
+    const body = `${escapeHtml(bullet)}${paragraphSlice(paragraph, start, end)}`;
+    if (body) parts.push(`<p style="${css}">${body}</p>`);
+  }
+  return parts.join("");
 }

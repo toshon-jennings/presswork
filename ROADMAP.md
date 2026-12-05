@@ -22,8 +22,8 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - PDF landscape orientation, per-frame clipping and A5 output verified.
 - `.presswork` save/reopen and Page Setup (size, margins, background, scaled type) verified.
 - Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. The same style index restores each paragraph's named font and size. Imported text with no spacing record now uses 1.2× single spacing instead of the editor's 1.35 default, removing unwanted leading and clipping. Exact-point spacing and space before have not been exercised yet.
-- Both samples were loaded into the editor and checked visually: referenced Gill Sans MT, Rockwell Condensed, Franklin Gothic and Sylfaen sizes reach the DOM, and hanging bullets sit 10.8–13.5 pt outside their text block. Missing fonts substitute, linked text frames repeat the full story in every column, and text autofit is still absent, so tight frames can still clip.
-- The import report itemises every known loss by page and frame: placeholders for undrawable pictures, flattened tables, master pages, guessed margins, page-limit drops, frame overflow, and requested fonts against those actually installed. Checked on both POI samples (15 and 27 placeholders; 29 and 137 located issues); Copy and Download produce the same text.
+- Both samples were loaded into the editor and checked visually: referenced Gill Sans MT, Rockwell Condensed, Franklin Gothic and Sylfaen sizes reach the DOM, and hanging bullets sit 10.8–13.5 pt outside their text block. Missing fonts substitute and text autofit is still absent, so tight frames can still clip. Linked text frames now flow one story through their frames instead of repeating it.
+- The import report itemises every known loss by page and frame: placeholders for undrawable pictures, flattened tables, master pages, guessed margins, page-limit drops, frame overflow, and requested fonts against those actually installed. Checked on both POI samples (5 and 9 placeholders; 11 and 20 located issues after the linked-frame and empty-page fixes); Copy and Download produce the same text.
 - Production build passes; the GitHub Pages deployment succeeds.
 
 ### Not yet proven
@@ -54,7 +54,7 @@ The numbered steps below are ordered by how directly each one builds trust in an
 | 1 | 1. Real-file corpus + ground-truth PDFs | S (waiting) | Nothing else can be evaluated without it. The work is the ask, not the code. |
 | 2 | 3. Itemised report, labelled placeholders, honest limits | S–M | Cheapest trust win; needs no corpus; surfaces silent loss and supplies the counts every later priority depends on. **Done 5 Dec 2026.** |
 | 3 | 6. Font honesty, disclosure half (requested vs available, closest family) | S | Substitution is what actually overflows the tight frames in the samples, so name it before shrinking anything. **Disclosure shipped with step 3; closest-family mapping remains.** |
-| 4 | 4a. Merge linked text frames | S–M | Every linked column currently repeats the whole story. Worse than missing furniture, and it distorts the overflow counts. |
+| 4 | 4a. Merge linked text frames | S–M | Every linked column used to repeat the whole story. **Done 5 Dec 2026**; the remaining tail clipping is text fit, not duplication. |
 | 5 | 2. Page-by-page visual diff harness | M | The acceptance test for everything after it; only worth building once Publisher PDFs exist. |
 | 6 | 5. Merge master pages | M | Biggest remaining structural gap on multi-page documents. |
 | 7 | 7. Text fit instead of clipping | M | Invisible data loss; rank rises once the report shows how often, and only after fonts are named. |
@@ -117,7 +117,7 @@ Effort is rough: **S** = hours, **M** = 1–3 days, **L** = 1–2 weeks for one 
 
 ### 3. Make every loss visible: itemised report + placeholders — done (5 Dec 2026)
 
-**Status:** the dialog groups every known difference by page and frame: skipped WMF/EMF/TIFF/PICT pictures (each replaced with a labelled placeholder), flattened tables, master pages, guessed margins, objects dropped by the page limit, text that overflows its frame, and every requested font with whether it is installed. The report can be copied or downloaded. Checked against `SampleBrochure.pub` and `SampleNewsletter.pub`: 15 and 27 placeholders, 29 and 137 located issues, and the missing-font list names Garamond, Gill Sans MT, Sylfaen, Elephant, Rockwell Condensed and the Franklin Gothic cuts. `document.fonts.check` proved unreliable here (it reports unknown families as available), so availability is measured against the generic fallbacks instead.
+**Status:** the dialog groups every known difference by page and frame: skipped WMF/EMF/TIFF/PICT pictures (each replaced with a labelled placeholder), flattened tables, master pages, guessed margins, objects dropped by the page limit, text that overflows its frame, and every requested font with whether it is installed. The report can be copied or downloaded. Checked against `SampleBrochure.pub` and `SampleNewsletter.pub`: 5 and 9 placeholders and 11 and 20 located issues after step 4a and the empty-page fix; the earlier 15/29 and 27/137 counts included blank pages duplicating every shape, and the newsletter's linked columns repeating full stories. The missing-font list names Garamond, Gill Sans MT, Sylfaen, Elephant, Rockwell Condensed and the Franklin Gothic cuts. `document.fonts.check` proved unreliable here (it reports unknown families as available), so availability is measured against the generic fallbacks instead.
 
 **Why:** the old modal reported counts, a font list truncated at 12 entries, and generic warnings. It could not answer "which logo disappeared?" Silent loss is the fastest way to lose trust.
 
@@ -143,19 +143,21 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Why it came first:** the highest fidelity gain per hour. Quill already parsed `lineSpacingPt`, `lineSpacingMultiple`, `spaceBeforeEmu`, `spaceAfterEmu` and `firstLineIndentEmu` (`src/format/pub/quill.ts`), but `storyToHtml` dropped them. Text-heavy newsletters reflowed noticeably without them.
 
-**Still approximate:** bullet glyphs remain inline text rather than a real list, so the marker follows the paragraph indent but gets no list semantics. Reference fonts are not installed on every machine: the sample check substituted Gill Sans MT and Rockwell Condensed, changing wrapping. Linked text frames also still repeat the whole story in each column, and autofit is not implemented, so tight frames can still clip.
+**Still approximate:** bullet glyphs remain inline text rather than a real list, so the marker follows the paragraph indent but gets no list semantics. Reference fonts are not installed on every machine: the sample check substituted Gill Sans MT and Rockwell Condensed, changing wrapping. Autofit is not implemented, so tight frames can still clip.
 
 **Touches:** `src/format/pub/index.ts`, `src/model/html.ts`, `src/format/textRender.ts`, `src/format/textLayout.ts`, `src/export/`.
 
-### 4a. Merge linked text frames — S–M
+### 4a. Merge linked text frames — done (5 Dec 2026)
 
-**Why:** Publisher chains frames so one story flows from column to column and page to page. The importer puts the whole story in every linked frame, so a two-column newsletter repeats the story twice. That is worse than missing master furniture, and it inflates the overflow counts the report and later autofit work depend on.
+**Status:** frames that share a story id are treated as one chain. They are ordered by page, then position, and the story is wrapped once at each frame's width and height. A paragraph crossing a frame boundary continues in the next frame without repeating, its first-line indent or its space before. On `SampleNewsletter.pub`, the three zoo columns carry 107, 100 and 197 characters instead of 409 each, and page 2's two-column story carries 490 and 488 instead of 984 each. Text left after the final frame is kept in that frame and reported by the normal overflow check; two chains genuinely need more height than their last frame holds. This pass also stopped empty pages in the page list from receiving every shape in the document, which had duplicated whole pages.
 
-**Work:** read the link chain from the Contents/Escher records, import the story once, and place it across the linked frames in order, continuing from the remaining text instead of starting again. Fall back to the current behaviour, with a report item, when a chain cannot be resolved.
+**Why:** Publisher chains frames so one story flows from column to column and page to page. The importer put the whole story in every linked frame, so a two-column newsletter repeated the story twice. That was worse than missing master furniture, and it inflated the overflow counts the report and later autofit work depend on.
 
-**Done when:** a linked-column fixture shows each paragraph once in reading order, and the report names any chain it could not follow.
+**Work:** group frames by shared story id, order them by page and position, import the story once, and place it across them, continuing from the remaining text instead of starting again.
 
-**Touches:** `src/format/pub/index.ts`, `src/format/pub/contents.ts`, `src/format/textLayout.ts`.
+**Done when:** a linked-column fixture shows each paragraph once in reading order, and any content past the last frame is kept and reported.
+
+**Touches:** `src/format/pub/index.ts`, `src/format/textRender.ts`.
 
 ### 5. Merge master pages — M
 
@@ -234,9 +236,9 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ## Suggested sequence
 
-`1 → 4a → 2 → 5 → 7 → 10 → 8 → 11 → 9` (items 3 and 4 done 4–5 Dec 2026; step 6's disclosure half shipped with 3)
+`1 → 2 → 5 → 7 → 10 → 8 → 11 → 9` (items 3, 4 and 4a done 4–5 Dec 2026; step 6's disclosure half shipped with 3)
 
-Steps 1 and 3 can run in parallel: the corpus ask waits on files, while the report needs none. Do not start 5, 7, 8 or 9 before the report makes their impact visible; otherwise it is impossible to tell whether they helped.
+Step 1 is still waiting on files; the rest can proceed on the POI samples. Use the report's overflow counts to judge whether 5 or 7 matters more before starting either.
 
 ## Deliberately not next
 
