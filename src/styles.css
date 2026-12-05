@@ -2248,6 +2248,115 @@ button:disabled {
   color: var(--muted);
 }
 
+.font-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.font-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  border: 1px solid #e9ddca;
+  border-radius: 5px;
+  background: #f5eee1;
+  font-size: 10.5px;
+}
+
+.font-list li.missing {
+  background: #fbf1e6;
+  border-color: #e8c9ac;
+}
+
+.font-name {
+  font-weight: 600;
+  color: #3f382c;
+}
+
+.font-status {
+  color: var(--muted);
+  text-align: right;
+}
+
+.font-list li.missing .font-status {
+  color: var(--accent-deep);
+}
+
+.report-block p.report-hint {
+  margin: 6px 0 0;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.report-page {
+  border-top: 1px solid var(--line);
+  padding: 8px 0 2px;
+}
+
+.report-page:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.report-page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.report-page-head strong {
+  font-size: 11px;
+}
+
+.report-page-head span {
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.report-issues {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.report-issue {
+  display: flex;
+  gap: 7px;
+  font-size: 10px;
+  line-height: 1.45;
+  color: #5d5344;
+}
+
+.report-issue .dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-top: 5px;
+  flex: none;
+}
+
+.report-issue strong {
+  font-weight: 600;
+  color: #3f382c;
+}
+
+.report-block p.report-clean {
+  margin: 5px 0 0;
+  font-size: 10px;
+  color: var(--muted);
+}
+
 /* ------------------------------------------------------------------ */
 /* Toasts & busy                                                       */
 /* ------------------------------------------------------------------ */

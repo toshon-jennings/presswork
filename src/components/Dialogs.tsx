@@ -4,6 +4,7 @@ import type { PubImportReport } from "../format/pub";
 import { scaleHtmlLengths } from "../model/html";
 import { PAGE_PRESETS } from "../model/types";
 import { Icon } from "./Icon";
+import { downloadBlob, safeFilename } from "../lib/files";
 import { ColorField, NumberInput, Toggle } from "./Controls";
 
 export function Dialog({
@@ -194,17 +195,45 @@ export function PageSetupDialog({ api, onClose }: { api: EditorApi; onClose: () 
 }
 
 export function ImportReportDialog({ report, onClose }: { report: PubImportReport; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const missingFonts = report.fonts.filter((font) => !font.available).length;
+  const documentIssues = report.issues.filter((issue) => issue.page === null);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(importReportText(report));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const download = () => {
+    const base = report.fileName.replace(/\.(pub|puz)$/i, "");
+    downloadBlob(
+      new Blob([importReportText(report)], { type: "text/plain" }),
+      safeFilename(`${base} import report`, "txt"),
+    );
+  };
+
   return (
     <Dialog
       title="Publisher file opened"
       subtitle={report.fileName}
       onClose={onClose}
-      width={560}
+      width={620}
       footer={
         <>
           <span className="report-footnote">
             <Icon name="pub" size={14} /> {report.version}
           </span>
+          <button type="button" className="ghost-button" onClick={download}>
+            Download
+          </button>
+          <button type="button" className="ghost-button" onClick={() => void copy()}>
+            {copied ? "Copied" : "Copy"}
+          </button>
           <button type="button" className="primary-button small" onClick={onClose}>
             Start editing
           </button>
@@ -214,34 +243,63 @@ export function ImportReportDialog({ report, onClose }: { report: PubImportRepor
       <div className="report-grid">
         <ReportStat label="Pages" value={report.pageCount} />
         <ReportStat label="Text frames" value={report.textBoxes} />
-        <ReportStat label="Shapes" value={report.shapes} />
         <ReportStat label="Pictures" value={report.images} />
-        <ReportStat label="Fonts" value={report.fonts.length} />
+        <ReportStat label="Placeholders" value={report.placeholders} />
+        <ReportStat label="Differences" value={report.issues.length} />
         <ReportStat label="Tables" value={report.tables} />
       </div>
 
       {report.fonts.length > 0 && (
         <div className="report-block">
-          <h4>Fonts found</h4>
-          <div className="chip-row">
-            {report.fonts.slice(0, 12).map((font) => (
-              <span className="chip" key={font}>
-                {font}
-              </span>
+          <h4>Fonts — requested vs available</h4>
+          <ul className="font-list">
+            {report.fonts.map((font) => (
+              <li key={font.name} className={font.available ? "available" : "missing"}>
+                <span className="font-name">{font.name}</span>
+                <span className="font-status">
+                  {font.available ? "available" : "not installed — sans-serif substituted"}
+                </span>
+              </li>
             ))}
-          </div>
+          </ul>
+          {missingFonts > 0 && (
+            <p className="report-hint">
+              {missingFonts} requested font{missingFonts === 1 ? " is" : "s are"} missing, so line breaks and spacing
+              will differ from the original. Install the fonts on this machine to match Publisher.
+            </p>
+          )}
         </div>
       )}
 
-      {report.skippedImages > 0 && (
+      {documentIssues.length > 0 && (
         <div className="report-block">
-          <h4>Skipped pictures</h4>
-          <p>
-            {report.skippedImages} image{report.skippedImages === 1 ? "" : "s"} used a format browsers can't draw
-            {report.skippedShapeTypes.length ? ` (${report.skippedShapeTypes.join(", ")}).` : "."} Their frames were left out.
-          </p>
+          <h4>Whole document</h4>
+          <IssueList issues={documentIssues} />
         </div>
       )}
+
+      <div className="report-block">
+        <h4>Page by page</h4>
+        {report.pages.map((page) => {
+          const items = report.issues.filter((issue) => issue.page === page.page);
+          return (
+            <div className="report-page" key={page.page}>
+              <div className="report-page-head">
+                <strong>Page {page.page}</strong>
+                <span>
+                  {page.textFrames} text · {page.pictures} picture{page.pictures === 1 ? "" : "s"} · {page.placeholders}{" "}
+                  placeholder{page.placeholders === 1 ? "" : "s"}
+                </span>
+              </div>
+              {items.length ? (
+                <IssueList issues={items} />
+              ) : (
+                <p className="report-clean">No known differences on this page.</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
 
       <div className="report-block">
         <h4>What to expect</h4>
@@ -258,6 +316,67 @@ export function ImportReportDialog({ report, onClose }: { report: PubImportRepor
       </p>
     </Dialog>
   );
+}
+
+function IssueList({ issues }: { issues: PubImportReport["issues"] }) {
+  return (
+    <ul className="report-issues">
+      {issues.map((issue, index) => (
+        <li className="report-issue" key={index}>
+          <span className="dot" />
+          <span>
+            {issue.where && <strong>{issue.where}: </strong>}
+            {issue.detail}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function importReportText(report: PubImportReport): string {
+  const issueLine = (issue: { where: string; detail: string }) =>
+    `- ${issue.where ? `${issue.where}: ` : ""}${issue.detail}`;
+  const out: string[] = [
+    `Presswork import report — ${report.fileName}`,
+    report.version,
+    "",
+    `Pages: ${report.pageCount}`,
+    `Text frames: ${report.textBoxes}`,
+    `Pictures: ${report.images} (${report.placeholders} placeholder${report.placeholders === 1 ? "" : "s"})`,
+    `Shapes: ${report.shapes}`,
+    `Tables: ${report.tables}`,
+    `Differences: ${report.issues.length}`,
+  ];
+
+  if (report.fonts.length) {
+    out.push("", "Fonts (requested vs available)");
+    for (const font of report.fonts) {
+      out.push(`- ${font.name}: ${font.available ? "available" : "not installed — sans-serif substituted"}`);
+    }
+  }
+
+  const documentIssues = report.issues.filter((issue) => issue.page === null);
+  if (documentIssues.length) {
+    out.push("", "Whole document");
+    out.push(...documentIssues.map(issueLine));
+  }
+
+  for (const page of report.pages) {
+    const items = report.issues.filter((issue) => issue.page === page.page);
+    if (!items.length) continue;
+    out.push(
+      "",
+      `Page ${page.page} (${page.textFrames} text, ${page.pictures} pictures, ${page.placeholders} placeholders)`,
+    );
+    out.push(...items.map(issueLine));
+  }
+
+  if (report.warnings.length) {
+    out.push("", "Notes");
+    out.push(...report.warnings.map((warning) => `- ${warning}`));
+  }
+  return `${out.join("\n")}\n`;
 }
 
 function ReportStat({ label, value }: { label: string; value: number }) {

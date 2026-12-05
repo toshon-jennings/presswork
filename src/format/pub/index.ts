@@ -11,9 +11,10 @@
  */
 
 import { bytesToBase64, readCfb, u32 } from "../cfb";
-import { createDoc, createPage, imageObject, shapeObject, textObject } from "../../model/doc";
-import type { Doc } from "../../model/types";
-import { escapeHtml } from "../../model/html";
+import { createDoc, createPage, imageObject, shapeObject, solid, stroke, textObject } from "../../model/doc";
+import type { Doc, TextObject } from "../../model/types";
+import { escapeHtml, parseRichText } from "../../model/html";
+import { layoutText, metricsContext, objectTextMetrics, setCanvasLetterSpacing } from "../textRender";
 import {
   DEFAULT_SHADOW,
   DEFAULT_TEXT_STYLE,
@@ -48,6 +49,27 @@ const PUBLISHER_SINGLE_LINE_HEIGHT = 1.2;
 
 export class PubImportError extends Error {}
 
+/** One known difference, located on a page and frame when the importer can. */
+export interface PubIssue {
+  /** 1-based page number; null for a whole-document note. */
+  page: number | null;
+  /** Human-readable frame position, or "" for a document-wide note. */
+  where: string;
+  detail: string;
+}
+
+export interface PubPageReport {
+  page: number;
+  textFrames: number;
+  pictures: number;
+  placeholders: number;
+}
+
+export interface PubFontInfo {
+  name: string;
+  available: boolean;
+}
+
 export interface PubImportReport {
   fileName: string;
   version: string;
@@ -55,12 +77,12 @@ export interface PubImportReport {
   textBoxes: number;
   shapes: number;
   images: number;
-  skippedImages: number;
-  skippedShapeTypes: string[];
-  fonts: string[];
+  fonts: PubFontInfo[];
   tables: number;
-  masterPages: number;
   warnings: string[];
+  pages: PubPageReport[];
+  issues: PubIssue[];
+  placeholders: number;
 }
 
 export interface PubImportResult {
@@ -172,16 +194,25 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   let textBoxes = 0;
   let shapeCount = 0;
   let imageCount = 0;
-  let skippedImages = 0;
+  let placeholderCount = 0;
   let tables = 0;
-  const skippedTypes = new Set<string>();
   const fonts = new Set<string>();
+  const issues: PubIssue[] = [];
+  const pages: PubPageReport[] = [];
 
   pageSeqNums.forEach((seqNum, index) => {
     const info = contents.pages.get(seqNum);
     const page = createPage(`Page ${index + 1}`);
     page.background = "";
     const consumed = new Set<number>();
+    const pageNo = index + 1;
+    const pageReport: PubPageReport = {
+      page: pageNo,
+      textFrames: 0,
+      pictures: 0,
+      placeholders: 0,
+    };
+    pages.push(pageReport);
 
     // Page background shape becomes the page colour.
     const bgSeq = info?.bgShapeSeqNum ?? null;
@@ -205,9 +236,18 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     for (const seq of ordered) collect(seq);
     if (!list.length) for (const seq of escher.shapes.keys()) list.push(seq);
 
-    for (const seq of list) {
+    for (let listIndex = 0; listIndex < list.length; listIndex++) {
+      const seq = list[listIndex];
       if (consumed.has(seq)) continue;
-      if (page.objects.length > 1500) break;
+      if (page.objects.length > 1500) {
+        const remaining = list.length - listIndex;
+        issues.push({
+          page: pageNo,
+          where: "",
+          detail: `Page limit reached: ${remaining} further object${remaining === 1 ? "" : "s"} not imported (1,500 per page).`,
+        });
+        break;
+      }
       const shapeInfo = contents.shapeInfos.get(seq);
       const esc = escher.shapes.get(seq);
       if (!esc && !shapeInfo) continue;
@@ -215,12 +255,19 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
       const story = shapeInfo?.textId != null ? quill.texts.get(shapeInfo.textId) : undefined;
       const storyHtml = story ? storyToHtml(story, quill, palette, fonts) : "";
 
-      if (shapeInfo?.isTable) tables += 1;
-
       const rect = geometry(esc, shapeInfo, pageW, pageH);
       if (!rect) continue;
       const { x, y, w, h } = rect;
       if (w < 1 || h < 1) continue;
+
+      if (shapeInfo?.isTable) {
+        tables += 1;
+        issues.push({
+          page: pageNo,
+          where: frameLocation(x, y, w, h),
+          detail: "Table flattened to text; cell borders, padding and column widths were lost.",
+        });
+      }
 
       const fill = esc?.fill ? fillToStyle(esc.fill, palette, images) : null;
       const line = esc?.line
@@ -250,51 +297,68 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
 
       if (storyHtml.trim() && storyHtml.replace(/<[^>]+>/g, "").trim()) {
         textBoxes += 1;
-        page.objects.push(
-          buildTextObject({
-            shapeInfo,
-            esc,
-            story,
-            html: storyHtml,
-            x,
-            y,
-            w,
-            h,
-            rotation,
-            fill,
-            line,
-            shadow,
-            quill,
-            palette,
-            fonts,
-          }),
-        );
+        pageReport.textFrames += 1;
+        const text = buildTextObject({
+          shapeInfo,
+          esc,
+          story,
+          html: storyHtml,
+          x,
+          y,
+          w,
+          h,
+          rotation,
+          fill,
+          line,
+          shadow,
+          quill,
+          palette,
+          fonts,
+        });
+        page.objects.push(text);
+        const overflow = textOverflow(text);
+        if (overflow) {
+          issues.push({
+            page: pageNo,
+            where: frameLocation(x, y, w, h),
+            detail: `Text needs ${Math.ceil(overflow.needed)} pt of height; the frame holds ${Math.floor(overflow.available)} pt, so the rest is clipped.`,
+          });
+        }
         continue;
       }
 
-      if (imageSource) {
-        imageCount += 1;
-        page.objects.push(
-          imageObject({
-            src: imageSource,
-            x,
-            y,
-            w,
-            h,
-            rotation,
-            opacity: 1,
-            name: "Publisher picture",
-            fit: "cover",
-            shadow,
-            stroke: line,
-          }),
-        );
-        continue;
-      }
+      if (esc?.imgIndex != null) {
+        if (imageSource) {
+          imageCount += 1;
+          pageReport.pictures += 1;
+          page.objects.push(
+            imageObject({
+              src: imageSource,
+              x,
+              y,
+              w,
+              h,
+              rotation,
+              opacity: 1,
+              name: "Publisher picture",
+              fit: "cover",
+              shadow,
+              stroke: line,
+            }),
+          );
+          continue;
+        }
 
-      if (image && !imageSource) {
-        skippedImages += 1;
-        skippedTypes.add(image.type.toUpperCase());
+        const type = (image?.type ?? "unknown").toUpperCase();
+        placeholderCount += 1;
+        pageReport.placeholders += 1;
+        page.objects.push(picturePlaceholder({ type, x, y, w, h, rotation }));
+        issues.push({
+          page: pageNo,
+          where: frameLocation(x, y, w, h),
+          detail: `${type} picture not drawn (browsers cannot render this format); a labelled placeholder was put in its frame.`,
+        });
+        continue;
       }
 
       if (fill || line.enabled) {
@@ -327,21 +391,6 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   const masterPages = [...contents.pages.values()].filter((p) => p.isMaster && !p.isDummy).length;
 
   const warnings: string[] = [];
-  if (skippedImages) {
-    warnings.push(
-      `${skippedImages} picture${skippedImages === 1 ? "" : "s"} use a format browsers cannot draw (${[...skippedTypes].join(", ")}). Those frames were left out.`,
-    );
-  }
-  if (tables) {
-    warnings.push(
-      `${tables} table${tables === 1 ? "" : "s"} came through as text, without cell borders or column widths.`,
-    );
-  }
-  if (masterPages) {
-    warnings.push(
-      `${masterPages} master page${masterPages === 1 ? "" : "s"} detected. Master-page furniture (page numbers, rules) is not merged into the pages.`,
-    );
-  }
   if (!textBoxes && !imageCount && !shapeCount) {
     warnings.push(
       "No drawable objects were found. The file may use only unsupported features, or be damaged.",
@@ -351,6 +400,24 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     "Publisher's layout format is proprietary: positions, text and pictures are recovered, but WordArt, wrapped text and complex shapes may be approximate.",
   );
 
+  if (masterPages) {
+    issues.unshift({
+      page: null,
+      where: "",
+      detail: `${masterPages} master page${masterPages === 1 ? "" : "s"} detected; page numbers, rules and headers are not merged into the pages.`,
+    });
+  }
+  issues.unshift({
+    page: null,
+    where: "",
+    detail: "Page margins were estimated (7% top/bottom, 7.5% left/right); Publisher's originals were not recovered.",
+  });
+
+  const fontList: PubFontInfo[] = [...fonts]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ name, available: isFontAvailable(name) }));
+
   const report: PubImportReport = {
     fileName,
     version,
@@ -358,12 +425,12 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     textBoxes,
     shapes: shapeCount,
     images: imageCount,
-    skippedImages,
-    skippedShapeTypes: [...skippedTypes],
-    fonts: [...fonts].filter(Boolean),
+    fonts: fontList,
     tables,
-    masterPages,
     warnings,
+    pages,
+    issues,
+    placeholders: placeholderCount,
   };
 
   return { doc, report };
@@ -387,7 +454,7 @@ interface TextBuildArgs {
   fonts: Set<string>;
 }
 
-function buildTextObject(args: TextBuildArgs): SceneObject {
+function buildTextObject(args: TextBuildArgs): TextObject {
   const { shapeInfo, esc, story, html, x, y, w, h, rotation, fill, line, shadow, quill, palette, fonts } = args;
   const firstPara = story?.paragraphs[0];
   const defaultChar = defaultCharacterStyle(quill, firstPara?.style);
@@ -687,4 +754,88 @@ function stripExtension(name: string): string {
 function round(value: number, digits: number): number {
   const p = 10 ** digits;
   return Math.round(value * p) / p;
+}
+
+/** A frame position the report can point at, in inches from the page corner. */
+function frameLocation(x: number, y: number, w: number, h: number): string {
+  const inch = (value: number) => round(value / 72, 1);
+  return `frame at ${inch(x)}, ${inch(y)} in (${inch(w)} × ${inch(h)} in)`;
+}
+
+/**
+ * Lays the imported text out with the same engine as the editor and both
+ * exporters. A frame that needs more height than it has will clip on screen
+ * and in print, so record it instead of losing the last lines silently.
+ */
+function textOverflow(obj: TextObject): { needed: number; available: number } | null {
+  if (typeof document === "undefined") return null;
+  const paragraphs = parseRichText(obj.html, obj.style.align);
+  const metrics = objectTextMetrics(obj);
+  const layout = layoutText(paragraphs, obj, metrics.colW, metrics.columns);
+  if (layout.maxColumnHeight <= metrics.boxH + 1) return null;
+  return { needed: layout.maxColumnHeight, available: metrics.boxH };
+}
+
+const FONT_PROBE_TEXT = "mmmmmmmmmmlliWwQ";
+const FONT_PROBE_SIZE = 72;
+
+/**
+ * `document.fonts.check` returns true for families that do not exist, so it
+ * cannot disclose a missing Publisher font. Measure instead: a real family
+ * changes the width against at least one generic fallback, while a missing
+ * one measures the same as every fallback it falls through to. A context
+ * without canvas (builds, scripts) treats the font as available.
+ */
+function isFontAvailable(name: string): boolean {
+  if (typeof document === "undefined") return true;
+  const ctx = metricsContext();
+  if (!ctx) return true;
+  const family = name.replace(/"/g, "");
+  setCanvasLetterSpacing(ctx, 0);
+  for (const fallback of ["monospace", "serif", "sans-serif"]) {
+    ctx.font = `${FONT_PROBE_SIZE}px ${fallback}`;
+    const base = ctx.measureText(FONT_PROBE_TEXT).width;
+    ctx.font = `${FONT_PROBE_SIZE}px "${family}", ${fallback}`;
+    const withFamily = ctx.measureText(FONT_PROBE_TEXT).width;
+    if (Math.abs(withFamily - base) > 0.5) return true;
+  }
+  return false;
+}
+
+/**
+ * A dropped picture still needs a visible, selectable frame. A bordered text
+ * box says what was there and why it is not drawn, and disappears when the
+ * user replaces it.
+ */
+function picturePlaceholder(args: {
+  type: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+}): SceneObject {
+  const { type, x, y, w, h, rotation } = args;
+  const size = Math.max(6, Math.min(11, Math.min(w, h) / 5));
+  return textObject({
+    x,
+    y,
+    w,
+    h,
+    rotation,
+    name: `${type} picture placeholder`,
+    html: `<p style="margin:0;text-align:center">${escapeHtml(type)} picture<br><span style="font-size:${round(size * 0.8, 1)}pt">not rendered</span></p>`,
+    style: {
+      ...DEFAULT_TEXT_STYLE,
+      fontFamily: "Arial",
+      fontSize: size,
+      color: "#8a6a4f",
+      align: "center",
+      valign: "middle",
+      lineHeight: 1.25,
+      padding: 4,
+    },
+    fill: solid("#f7f1e6"),
+    stroke: stroke("#c2571f", 0.75, "dash"),
+  });
 }

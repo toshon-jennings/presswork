@@ -1,6 +1,6 @@
 # Presswork roadmap
 
-_Last updated: 4 December 2026._
+_Last updated: 5 December 2026._
 
 Presswork's editor and exports are usable. The open question is **import fidelity**: whether a real Publisher document from someone else's machine opens with its layout, text, pictures and fonts intact. This roadmap is ordered by how much each step increases trust in that answer.
 
@@ -23,13 +23,14 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - `.presswork` save/reopen and Page Setup (size, margins, background, scaled type) verified.
 - Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. The same style index restores each paragraph's named font and size. Imported text with no spacing record now uses 1.2× single spacing instead of the editor's 1.35 default, removing unwanted leading and clipping. Exact-point spacing and space before have not been exercised yet.
 - Both samples were loaded into the editor and checked visually: referenced Gill Sans MT, Rockwell Condensed, Franklin Gothic and Sylfaen sizes reach the DOM, and hanging bullets sit 10.8–13.5 pt outside their text block. Missing fonts substitute, linked text frames repeat the full story in every column, and text autofit is still absent, so tight frames can still clip.
+- The import report itemises every known loss by page and frame: placeholders for undrawable pictures, flattened tables, master pages, guessed margins, page-limit drops, frame overflow, and requested fonts against those actually installed. Checked on both POI samples (15 and 27 placeholders; 29 and 137 located issues); Copy and Download produce the same text.
 - Production build passes; the GitHub Pages deployment succeeds.
 
 ### Not yet proven
 
 - No committed `.pub` fixture corpus (a handful of Apache POI samples were used for spot checks), and no comparison against Publisher-exported PDFs.
 - No automated test suite.
-- The import report is counts-and-warnings only; it cannot say which frame on which page was lost.
+- The report names each known loss and where it is, but it cannot recover the content it reports; missing fonts still fall back to a generic sans-serif.
 
 ## The trust bar
 
@@ -50,28 +51,30 @@ The numbered steps below are ordered by how directly each one builds trust in an
 
 | # | Step | Effort | Why it ranks here |
 | --- | --- | --- | --- |
-| 1 | 1. Real-file corpus + ground-truth PDFs | S (waiting) | Nothing else can be evaluated without it. |
-| 2 | 3. Itemised report, labelled placeholders, honest limits | S–M | Cheapest trust win; needs no corpus; surfaces silent loss. |
-| 3 | 4. Paragraph spacing and indents | S | The data was already parsed; biggest text-fidelity gain per hour. **Done; spot-checked on real files.** |
-| 4 | 2. Page-by-page visual diff harness | M | Makes every later fidelity change measurable and regression-proof. |
-| 5 | 5. Merge master pages | M | Biggest remaining structural gap on multi-page documents. |
-| 6 | 7. Text fit instead of clipping | M | Invisible data loss; rank rises once the report shows how often. |
-| 7 | 10. Survive a hostile file (worker, guards, reported limits) | M | A frozen tab loses a user faster than a missing font. |
-| 8 | 6. Font honesty (disclose now, embed later) | S / L | Disclosure is cheap; PDF embedding is not. Split the item. |
+| 1 | 1. Real-file corpus + ground-truth PDFs | S (waiting) | Nothing else can be evaluated without it. The work is the ask, not the code. |
+| 2 | 3. Itemised report, labelled placeholders, honest limits | S–M | Cheapest trust win; needs no corpus; surfaces silent loss and supplies the counts every later priority depends on. **Done 5 Dec 2026.** |
+| 3 | 6. Font honesty, disclosure half (requested vs available, closest family) | S | Substitution is what actually overflows the tight frames in the samples, so name it before shrinking anything. **Disclosure shipped with step 3; closest-family mapping remains.** |
+| 4 | 4a. Merge linked text frames | S–M | Every linked column currently repeats the whole story. Worse than missing furniture, and it distorts the overflow counts. |
+| 5 | 2. Page-by-page visual diff harness | M | The acceptance test for everything after it; only worth building once Publisher PDFs exist. |
+| 6 | 5. Merge master pages | M | Biggest remaining structural gap on multi-page documents. |
+| 7 | 7. Text fit instead of clipping | M | Invisible data loss; rank rises once the report shows how often, and only after fonts are named. |
+| 8 | 10. Survive a hostile file (worker, guards, reported limits) | M | A frozen tab loses a user faster than a missing font. |
 | 9 | 8. Rebuild tables | L | High visibility, only worth it if the corpus shows tables. |
 | 10 | 11. Finish the handoff (save in place, bleed, page ranges) | M–L | Matters after the first review, not during it. |
-| 11 | 9. Decode TIFF/WMF/EMF for real | L | Placeholders already cover the trust problem. |
+| 11 | 9. Render TIFF/WMF/EMF pictures | L | Step 3's placeholders already cover the trust problem. |
+
+Step 4 (paragraph spacing and indents) is done (4 Dec 2026) and is no longer ranked. Its removal is why the old "three things" advice below no longer mentions spacing.
 
 Two cheap items outside the numbered work:
 
 - **Add a `LICENSE`.** There is none today, so a colleague receiving the repository has no right to reuse it. MIT is one file.
 - **Ship one runnable sample `.pub`.** The live app has templates but nothing that exercises the headline feature, so a visitor cannot test an import without finding a file first.
 
-If only three things can happen this month: chase the files, ship the itemised report and placeholders, and wire paragraph spacing. Together they give an auditable demo and visibly better text without waiting on the corpus.
+If only three things can happen this month: chase the files, ship the itemised report and placeholders, and make font substitution visible. Together they give an auditable demo and an honest account of what changed without waiting on the corpus.
 
-## Step 0 — build the fidelity corpus (blocking)
+## The corpus brief for step 1
 
-Everything below is guesswork until real files exist. Ask the coworker for **3–5 representative `.pub` files** plus **PDFs exported from Publisher** for each. The PDF is the ground truth; the `.pub` is the input.
+Step 1 below is the deliverable; this is the list to ask for. Everything below is guesswork until real files exist. Ask the coworker for **3–5 representative `.pub` files** plus **PDFs exported from Publisher** for each. The PDF is the ground truth; the `.pub` is the input.
 
 Cover at least:
 
@@ -112,9 +115,11 @@ Effort is rough: **S** = hours, **M** = 1–3 days, **L** = 1–2 weeks for one 
 
 **Touches:** `scripts/`, `src/format/pub/`, CI workflow.
 
-### 3. Make every loss visible: itemised report + placeholders — S–M
+### 3. Make every loss visible: itemised report + placeholders — done (5 Dec 2026)
 
-**Why:** the current modal reports counts, a font list truncated at 12 entries, and generic warnings. It cannot answer "which logo disappeared?" Silent loss is the fastest way to lose trust.
+**Status:** the dialog groups every known difference by page and frame: skipped WMF/EMF/TIFF/PICT pictures (each replaced with a labelled placeholder), flattened tables, master pages, guessed margins, objects dropped by the page limit, text that overflows its frame, and every requested font with whether it is installed. The report can be copied or downloaded. Checked against `SampleBrochure.pub` and `SampleNewsletter.pub`: 15 and 27 placeholders, 29 and 137 located issues, and the missing-font list names Garamond, Gill Sans MT, Sylfaen, Elephant, Rockwell Condensed and the Franklin Gothic cuts. `document.fonts.check` proved unreliable here (it reports unknown families as available), so availability is measured against the generic fallbacks instead.
+
+**Why:** the old modal reported counts, a font list truncated at 12 entries, and generic warnings. It could not answer "which logo disappeared?" Silent loss is the fastest way to lose trust.
 
 **Work:** report per page and per frame:
 
@@ -142,6 +147,16 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Touches:** `src/format/pub/index.ts`, `src/model/html.ts`, `src/format/textRender.ts`, `src/format/textLayout.ts`, `src/export/`.
 
+### 4a. Merge linked text frames — S–M
+
+**Why:** Publisher chains frames so one story flows from column to column and page to page. The importer puts the whole story in every linked frame, so a two-column newsletter repeats the story twice. That is worse than missing master furniture, and it inflates the overflow counts the report and later autofit work depend on.
+
+**Work:** read the link chain from the Contents/Escher records, import the story once, and place it across the linked frames in order, continuing from the remaining text instead of starting again. Fall back to the current behaviour, with a report item, when a chain cannot be resolved.
+
+**Done when:** a linked-column fixture shows each paragraph once in reading order, and the report names any chain it could not follow.
+
+**Touches:** `src/format/pub/index.ts`, `src/format/pub/contents.ts`, `src/format/textLayout.ts`.
+
 ### 5. Merge master pages — M
 
 **Why:** the importer detects master pages but only warns. Page numbers, rules, headers and logos vanish from every page, so a correct body still looks structurally wrong.
@@ -155,6 +170,8 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 ### 6. Make font handling honest — then better — M (L for PDF embedding)
 
 **Why:** CSS falls back silently, and PDF maps everything to Helvetica/Times/Courier. Real files often use fonts the browser does not have.
+
+**Status:** the requested-versus-available list ships with step 3. Closest-family mapping, local font loading and PDF embedding remain.
 
 **Work, in order:**
 
@@ -187,13 +204,13 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Touches:** `src/model/types.ts`, `src/format/pub/`, `src/components/`, exporters.
 
-### 9. Unsupported pictures: placeholder now, rendering later — S now, L later
+### 9. Render TIFF/WMF/EMF pictures — L
 
-**Why:** WMF/EMF/TIFF/PICT frames are currently left out entirely, which reads as missing content.
+**Why:** browsers cannot draw these formats. Step 3 now leaves a labelled placeholder at the frame, so nothing disappears without a trace; this step is only about drawing the picture itself.
 
-**Work:** first, place a labelled placeholder at the correct frame. Then add TIFF decoding (WASM) and, if the corpus justifies it, WMF/EMF rendering.
+**Work:** add TIFF decoding (WASM) and, if the corpus justifies it, WMF/EMF rendering. Replace the placeholder in place when a format becomes drawable.
 
-**Done when:** no picture disappears without a visible trace; common formats render.
+**Done when:** the picture formats that appear in the corpus render; anything still unsupported keeps its placeholder and is named in the report.
 
 **Touches:** `src/format/pub/index.ts`, `src/format/pub/escher.ts`, image pipeline.
 
@@ -217,9 +234,9 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ## Suggested sequence
 
-`0 → 1 → 2 → 3 → 5 → 6 → 7 → 8 → 9 → 10 → 11` (item 4 done 3 Dec 2026)
+`1 → 4a → 2 → 5 → 7 → 10 → 8 → 11 → 9` (items 3 and 4 done 4–5 Dec 2026; step 6's disclosure half shipped with 3)
 
-Item 3 can proceed in parallel with 1–2. Do not start 6–9 before the report makes their impact visible; otherwise it is impossible to tell whether they helped.
+Steps 1 and 3 can run in parallel: the corpus ask waits on files, while the report needs none. Do not start 5, 7, 8 or 9 before the report makes their impact visible; otherwise it is impossible to tell whether they helped.
 
 ## Deliberately not next
 

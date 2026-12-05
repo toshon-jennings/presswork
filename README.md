@@ -52,7 +52,7 @@ Paragraph spacing and line spacing have been checked on Apache POI's real Publis
 
 Fonts are referenced by name. If a font is not available, the browser substitutes it, and PDF export currently uses Helvetica, Times or Courier. Every substitution is a fidelity risk: on the sample documents, substituting Gill Sans MT and Rockwell Condensed changed wrapping enough to clip tight frames. Loading local font files and flagging substituted fonts are **not implemented yet** — both are planned in the [roadmap](ROADMAP.md).
 
-The [import report](ROADMAP.md) on screen lists counts and warnings today. Making it itemise every skipped picture, flattened table and dropped object is the highest-priority trust improvement.
+The [import report](ROADMAP.md) on screen now itemises each known loss by page and frame — skipped pictures (with labelled placeholders), flattened tables, guessed margins, dropped objects, frame overflow and requested-versus-installed fonts — and can be copied or downloaded.
 
 ## Quick start
 
