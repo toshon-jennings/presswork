@@ -192,12 +192,9 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   }
   if (!pageSeqNums.length) pageSeqNums = [0];
 
-  // A file with no page shape lists at all still needs its shapes placed. An
-  // empty page in a file that has real page structure must stay empty instead
-  // of receiving every shape in the document.
-  const hasPageShapes = pageSeqNums.some(
-    (seq) => (contents.pages.get(seq)?.shapeSeqNums.length ?? 0) > 0,
-  );
+  // Fall back to every shape only when the file had no page records at all.
+  // Parsed pages with empty shape lists are real pages and must stay empty.
+  const hasPageRecords = contents.pages.size > 0;
 
   let textBoxes = 0;
   let shapeCount = 0;
@@ -256,7 +253,7 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
       if (kids) for (const kid of kids) if (kid.seqNum != null) collect(kid.seqNum);
     };
     for (const seq of ordered) collect(seq);
-    if (!list.length && !hasPageShapes) for (const seq of escher.shapes.keys()) list.push(seq);
+    if (!list.length && !hasPageRecords) for (const seq of escher.shapes.keys()) list.push(seq);
 
     for (let listIndex = 0; listIndex < list.length; listIndex++) {
       const seq = list[listIndex];
