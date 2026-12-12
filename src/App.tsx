@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor } from "./state/useEditor";
 import { createDoc } from "./model/doc";
-import { importPub, type PubImportReport } from "./format/pub";
+import type { PubImportReport } from "./format/pub";
+import { importPubInWorker } from "./lib/pubImport";
 import { parseProject, serializeProject } from "./format/project";
 import { downloadBlob, downloadDataUrl, safeFilename } from "./lib/files";
 import { exportPdf } from "./export/pdf";
@@ -70,7 +71,15 @@ export default function App() {
               "That file is not a valid Publisher document. It may be damaged, password-protected, or a different format with a .pub name.",
             );
           }
-          const result = importPub(bytes, file.name);
+          const result = await importPubInWorker(bytes, file.name, {
+            onProgress: ({ stage, done, total }) => {
+              setBusy(
+                stage === "pages" && total > 0
+                  ? `Importing ${file.name}… page ${Math.min(done + 1, total)} of ${total}`
+                  : `Reading ${file.name}…`,
+              );
+            },
+          });
           api.setDoc(result.doc);
           api.markSaved();
           requestAnimationFrame(() => api.fitZoom());

@@ -28,6 +28,61 @@ function emptyModel(warnings: string[]): PubModel {
   };
 }
 
+/** One page with `count` plain filled shapes, to exercise the per-page cap. */
+function bulkModel(count: number): PubModel {
+  const model = emptyModel([]);
+  const seqs = Array.from({ length: count }, (_, index) => index + 1);
+  model.contents.pageList = [1];
+  model.contents.pages = new Map([
+    [
+      1,
+      {
+        seqNum: 1,
+        bgShapeSeqNum: null,
+        shapeSeqNums: seqs,
+        isMaster: false,
+        appliedMasterSeqNum: null,
+        isDummy: false,
+      },
+    ],
+  ]);
+  model.contents.paletteColors = [{ r: 0, g: 0, b: 0 }];
+  for (const seq of seqs) {
+    model.contents.shapeInfos.set(seq, {
+      seqNum: seq,
+      parentSeqNum: 0,
+      chunkType: 0,
+      isGroup: false,
+      isTable: false,
+      textId: null,
+      widthEmu: 914400,
+      heightEmu: 914400,
+      valign: null,
+      borderImageId: null,
+      cropType: null,
+      table: null,
+    });
+    model.escher.shapes.set(seq, {
+      seqNum: seq,
+      shapeType: 1,
+      isGroupLeader: false,
+      flipH: false,
+      flipV: false,
+      coordsEmu: { xs: 0, ys: 0, xe: 914400, ye: 914400 },
+      imgIndex: null,
+      fill: { kind: "solid", colorRef: 0 },
+      line: null,
+      rotation: 0,
+      marginsEmu: null,
+      numColumns: null,
+      columnSpacingEmu: null,
+      shadow: null,
+      crop: null,
+    });
+  }
+  return model;
+}
+
 describe("import model", () => {
   test("a cut Contents stream is reported as damage, not as absence", () => {
     let message = "";
@@ -49,5 +104,14 @@ describe("import model", () => {
     const warning = 'Stream "Escher/EscherDelayStm" is truncated: sector 12 is past the end of the file.';
     const { report } = buildDocument(emptyModel([warning]), "cut.pub");
     expect(report.warnings).toContain(warning);
+  });
+
+  test("a page stops at 1,500 objects and reports the rest", () => {
+    const { doc, report } = buildDocument(bulkModel(1605), "huge.pub");
+    expect(doc.pages[0].objects.length).toBe(1500);
+    const limit = report.issues.find((issue) => issue.detail.startsWith("Page limit reached"));
+    expect(limit).toBeDefined();
+    expect(limit?.detail).toContain("105 further objects");
+    expect(limit?.detail).toContain("1,500 per page");
   });
 });

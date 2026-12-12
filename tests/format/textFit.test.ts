@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { MIN_FIT_SCALE, fitText, objectTextMetrics } from "../../src/format/textRender";
+import { MIN_FIT_SCALE, fitText, layoutText, objectTextMetrics } from "../../src/format/textRender";
 import { textObject } from "../../src/model/doc";
 import { DEFAULT_TEXT_STYLE } from "../../src/model/types";
 import type { TextParagraph } from "../../src/model/html";
 
 const STYLE = { ...DEFAULT_TEXT_STYLE, fontSize: 12, padding: 0 };
 
-/** One left-aligned paragraph of plain words, the shape the parser produces. */
-function paragraph(words: number): TextParagraph[] {
-  const text = Array.from({ length: words }, () => "word").join(" ");
+/** One left-aligned paragraph of plain text, the shape the parser produces. */
+function plain(text: string): TextParagraph[] {
   return [
     {
       align: "left",
@@ -33,6 +32,10 @@ function paragraph(words: number): TextParagraph[] {
       rightIndent: 0,
     },
   ];
+}
+
+function paragraph(words: number): TextParagraph[] {
+  return plain(Array.from({ length: words }, () => "word").join(" "));
 }
 
 function measure(words: number, h: number) {
@@ -83,6 +86,17 @@ describe("shrink to fit", () => {
     expect(fitted.scale).toBe(MIN_FIT_SCALE);
     expect(fitted.clipped).toBe(true);
     expect(fitted.layout.maxColumnHeight).toBeGreaterThan(metrics.boxH);
+  });
+
+  test("a line that exactly fills the column wraps early, so the editor cannot break it", () => {
+    // The canvas measures "AAAA AAAAA" as 60 pt at 12 px; the browser rounds
+    // glyph advances and would need slightly more, so the layout must break
+    // inside the column instead of painting one line the editor clips.
+    const obj = textObject({ html: "<p></p>", w: 60, h: 100, style: STYLE });
+    const metrics = objectTextMetrics(obj);
+    expect(metrics.colW).toBe(60);
+    const layout = layoutText(plain("AAAA AAAAA"), obj, metrics.colW, 1);
+    expect(layout.lines.length).toBe(2);
   });
 
   test("shrinking keeps the paragraph spacing in proportion", () => {

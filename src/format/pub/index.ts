@@ -48,6 +48,10 @@ const EMU_PER_POINT = 12700;
  * source file never asked for, which clips tightly filled text frames.
  */
 const PUBLISHER_SINGLE_LINE_HEIGHT = 1.2;
+/** Objects one page may keep; the rest are dropped and reported. */
+const MAX_PAGE_OBJECTS = 1500;
+/** Frames one linked story may flow through; a longer chain is a damaged file. */
+const MAX_LINKED_FRAMES = 200;
 
 export class PubImportError extends Error {}
 
@@ -90,6 +94,24 @@ export interface PubImportReport {
 export interface PubImportResult {
   doc: Doc;
   report: PubImportReport;
+}
+
+export type PubImportStage = "reading" | "pages";
+
+export interface PubImportProgress {
+  stage: PubImportStage;
+  /** Pages finished. Zero while the file is still being read. */
+  done: number;
+  total: number;
+}
+
+export interface PubImportOptions {
+  onProgress?: (progress: PubImportProgress) => void;
+  /**
+   * Measure text frames on this thread and add the shrink notes. The import
+   * worker has no HTML parser, so it turns this off and the page adds them.
+   */
+  measureText?: boolean;
 }
 
 export interface PubModel {
@@ -148,12 +170,17 @@ function emptyQuill(): QuillResult {
   };
 }
 
-export function importPub(bytes: Uint8Array, fileName: string): PubImportResult {
+export function importPub(bytes: Uint8Array, fileName: string, options: PubImportOptions = {}): PubImportResult {
+  options.onProgress?.({ stage: "reading", done: 0, total: 0 });
   const model = parsePubModel(bytes);
-  return buildDocument(model, fileName);
+  return buildDocument(model, fileName, options);
 }
 
-export function buildDocument(model: PubModel, fileName: string): PubImportResult {
+export function buildDocument(
+  model: PubModel,
+  fileName: string,
+  options: PubImportOptions = {},
+): PubImportResult {
   const { contents, quill, escher, images, version } = model;
   const pageW = clampPage((contents.widthEmu || 7772400) / EMU_PER_POINT, 612);
   const pageH = clampPage((contents.heightEmu || 10058400) / EMU_PER_POINT, 792);
@@ -175,12 +202,20 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   const palette = contents.paletteColors;
   const order = new Map<number, number>();
   const childrenOf = new Map<number, EscherElement[]>();
-  const walk = (nodes: EscherElement[]) => {
+  // A damaged file can point a group back at itself. Walk each group once and
+  // stop after a sane depth so one bad record cannot loop forever.
+  const walkedGroups = new Set<number>();
+  const walk = (nodes: EscherElement[], depth = 0) => {
+    if (depth > 64) return;
     for (const node of nodes) {
       if (node.seqNum != null) order.set(node.seqNum, node.order);
       if (node.isGroup) {
-        if (node.seqNum != null) childrenOf.set(node.seqNum, node.children);
-        walk(node.children);
+        if (node.seqNum != null) {
+          if (walkedGroups.has(node.seqNum)) continue;
+          walkedGroups.add(node.seqNum);
+          childrenOf.set(node.seqNum, node.children);
+        }
+        walk(node.children, depth + 1);
       }
     }
   };
@@ -225,6 +260,7 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     pageW,
     pageH,
     fonts,
+    issues,
   );
 
   const masterPagesBySeq = new Map(
@@ -234,6 +270,7 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   );
 
   pageSeqNums.forEach((seqNum, index) => {
+    options.onProgress?.({ stage: "pages", done: index, total: pageSeqNums.length });
     const info = contents.pages.get(seqNum);
     const page = createPage(`Page ${index + 1}`);
     page.background = "";
@@ -288,151 +325,180 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     for (const seq of pageSeqs) collect(seq);
     if (!list.length && !hasPageRecords) for (const seq of escher.shapes.keys()) list.push(seq);
 
-    for (let listIndex = 0; listIndex < list.length; listIndex++) {
-      const seq = list[listIndex];
-      if (consumed.has(seq)) continue;
-      if (page.objects.length > 1500) {
-        const remaining = list.length - listIndex;
-        issues.push({
-          page: pageNo,
-          where: "",
-          detail: `Page limit reached: ${remaining} further object${remaining === 1 ? "" : "s"} not imported (1,500 per page).`,
-        });
-        break;
-      }
-      const shapeInfo = contents.shapeInfos.get(seq);
-      const esc = escher.shapes.get(seq);
-      if (!esc && !shapeInfo) continue;
+    /** Objects a damaged or unusual record stopped us converting. */
+    const skipped: Array<{ where: string; detail: string }> = [];
 
-      const story = shapeInfo?.textId != null ? quill.texts.get(shapeInfo.textId) : undefined;
-      const storyHtml = story ? (flowedHtml.get(seq) ?? storyToHtml(story, quill, palette, fonts)) : "";
+    // One bad record must cost one object, not the whole page.
+    const convertObject = (seq: number) => {
+      let where = "";
+      try {
+        const shapeInfo = contents.shapeInfos.get(seq);
+        const esc = escher.shapes.get(seq);
+        if (!esc && !shapeInfo) return;
 
-      const rect = geometry(esc, shapeInfo, pageW, pageH);
-      if (!rect) continue;
-      const { x, y, w, h } = rect;
-      if (w < 1 || h < 1) continue;
+        const story = shapeInfo?.textId != null ? quill.texts.get(shapeInfo.textId) : undefined;
+        const storyHtml = story ? (flowedHtml.get(seq) ?? storyToHtml(story, quill, palette, fonts)) : "";
 
-      if (shapeInfo?.isTable) {
-        tables += 1;
-        issues.push({
-          page: pageNo,
-          where: frameLocation(x, y, w, h),
-          detail: "Table flattened to text; cell borders, padding and column widths were lost.",
-        });
-      }
+        const rect = geometry(esc, shapeInfo, pageW, pageH);
+        if (!rect) return;
+        const { x, y, w, h } = rect;
+        if (w < 1 || h < 1) return;
+        where = frameLocation(x, y, w, h);
 
-      const fill = esc?.fill ? fillToStyle(esc.fill, palette, images) : null;
-      const line = esc?.line
-        ? {
-            enabled: esc.line.widthEmu > 0,
-            color: rgbToHex(resolveColor(esc.line.colorRef, palette)),
-            width: Math.max(0.25, esc.line.widthEmu / EMU_PER_POINT),
-            dash: "solid" as const,
-          }
-        : { ...NO_STROKE };
-
-      const shadow = esc?.shadow
-        ? {
-            enabled: true,
-            dx: esc.shadow.offsetXEmu / EMU_PER_POINT,
-            dy: esc.shadow.offsetYEmu / EMU_PER_POINT,
-            blur: 4,
-            color: rgbToHex(resolveColor(esc.shadow.colorRef, palette)),
-            opacity: Math.max(0.05, Math.min(1, esc.shadow.opacity || 0.35)),
-          }
-        : { ...DEFAULT_SHADOW };
-
-      const rotation = esc?.rotation ?? 0;
-
-      const image = esc?.imgIndex != null ? images[esc.imgIndex - 1] : undefined;
-      const imageSource = image ? imageToDataUrl(image) : null;
-
-      if (storyHtml.trim() && storyHtml.replace(/<[^>]+>/g, "").trim()) {
-        textBoxes += 1;
-        pageReport.textFrames += 1;
-        const text = buildTextObject({
-          shapeInfo,
-          esc,
-          story,
-          html: storyHtml,
-          x,
-          y,
-          w,
-          h,
-          rotation,
-          fill,
-          line,
-          shadow,
-          quill,
-          palette,
-          fonts,
-        });
-        page.objects.push(text);
-        const fit = textFit(text);
-        if (fit && (fit.scale < 0.98 || fit.clipped)) {
+        // Only count what was actually added: a record that throws later must
+        // not leave the report claiming a frame or picture that is not there.
+        const countTable = () => {
+          if (!shapeInfo?.isTable) return;
+          tables += 1;
           issues.push({
             page: pageNo,
-            where: frameLocation(x, y, w, h),
-            detail: fit.clipped
-              ? `Text still needs ${Math.ceil(fit.needed)} pt at ${Math.round(fit.scale * 100)}% of its set size; the frame holds ${Math.floor(fit.available)} pt, so the rest is clipped.`
-              : `Text was shrunk to ${Math.round(fit.scale * 100)}% of its set size to fit the frame.`,
+            where,
+            detail: "Table flattened to text; cell borders, padding and column widths were lost.",
           });
-        }
-        continue;
-      }
+        };
 
-      if (esc?.imgIndex != null) {
-        if (imageSource) {
-          imageCount += 1;
-          pageReport.pictures += 1;
-          page.objects.push(
-            imageObject({
-              src: imageSource,
-              x,
-              y,
-              w,
-              h,
-              rotation,
-              opacity: 1,
-              name: "Publisher picture",
-              fit: "cover",
-              shadow,
-              stroke: line,
-            }),
-          );
-          continue;
-        }
+        const fill = esc?.fill ? fillToStyle(esc.fill, palette, images) : null;
+        const line = esc?.line
+          ? {
+              enabled: esc.line.widthEmu > 0,
+              color: rgbToHex(resolveColor(esc.line.colorRef, palette)),
+              width: Math.max(0.25, esc.line.widthEmu / EMU_PER_POINT),
+              dash: "solid" as const,
+            }
+          : { ...NO_STROKE };
 
-        const type = (image?.type ?? "unknown").toUpperCase();
-        placeholderCount += 1;
-        pageReport.placeholders += 1;
-        page.objects.push(picturePlaceholder({ type, x, y, w, h, rotation }));
-        issues.push({
-          page: pageNo,
-          where: frameLocation(x, y, w, h),
-          detail: `${type} picture not drawn (browsers cannot render this format); a labelled placeholder was put in its frame.`,
-        });
-        continue;
-      }
+        const shadow = esc?.shadow
+          ? {
+              enabled: true,
+              dx: esc.shadow.offsetXEmu / EMU_PER_POINT,
+              dy: esc.shadow.offsetYEmu / EMU_PER_POINT,
+              blur: 4,
+              color: rgbToHex(resolveColor(esc.shadow.colorRef, palette)),
+              opacity: Math.max(0.05, Math.min(1, esc.shadow.opacity || 0.35)),
+            }
+          : { ...DEFAULT_SHADOW };
 
-      if (fill || line.enabled) {
-        shapeCount += 1;
-        page.objects.push(
-          shapeObject({
-            shape: shapeKind(esc?.shapeType ?? 1, w, h),
+        const rotation = esc?.rotation ?? 0;
+
+        const image = esc?.imgIndex != null ? images[esc.imgIndex - 1] : undefined;
+        const imageSource = image ? imageToDataUrl(image) : null;
+
+        if (storyHtml.trim() && storyHtml.replace(/<[^>]+>/g, "").trim()) {
+          const text = buildTextObject({
+            shapeInfo,
+            esc,
+            story,
+            html: storyHtml,
             x,
             y,
             w,
             h,
             rotation,
-            name: "Publisher shape",
-            fill: fill ?? { ...NO_FILL },
-            stroke: line,
+            fill,
+            line,
             shadow,
-            radius: Math.min(w, h) * 0.12,
-          }),
-        );
+            quill,
+            palette,
+            fonts,
+          });
+          const note = options.measureText === false ? null : fitIssue(text, pageNo);
+          page.objects.push(text);
+          textBoxes += 1;
+          pageReport.textFrames += 1;
+          countTable();
+          if (note) issues.push(note);
+          return;
+        }
+
+        if (esc?.imgIndex != null) {
+          if (imageSource) {
+            page.objects.push(
+              imageObject({
+                src: imageSource,
+                x,
+                y,
+                w,
+                h,
+                rotation,
+                opacity: 1,
+                name: "Publisher picture",
+                fit: "cover",
+                shadow,
+                stroke: line,
+              }),
+            );
+            imageCount += 1;
+            pageReport.pictures += 1;
+            countTable();
+            return;
+          }
+
+          const type = (image?.type ?? "unknown").toUpperCase();
+          page.objects.push(picturePlaceholder({ type, x, y, w, h, rotation }));
+          placeholderCount += 1;
+          pageReport.placeholders += 1;
+          countTable();
+          issues.push({
+            page: pageNo,
+            where,
+            detail: `${type} picture not drawn (browsers cannot render this format); a labelled placeholder was put in its frame.`,
+          });
+          return;
+        }
+
+        if (fill || line.enabled) {
+          page.objects.push(
+            shapeObject({
+              shape: shapeKind(esc?.shapeType ?? 1, w, h),
+              x,
+              y,
+              w,
+              h,
+              rotation,
+              name: "Publisher shape",
+              fill: fill ?? { ...NO_FILL },
+              stroke: line,
+              shadow,
+              radius: Math.min(w, h) * 0.12,
+            }),
+          );
+          shapeCount += 1;
+          countTable();
+        }
+      } catch (error) {
+        skipped.push({ where, detail: oneLineError(error) });
       }
+    };
+
+    for (let listIndex = 0; listIndex < list.length; listIndex++) {
+      const seq = list[listIndex];
+      if (consumed.has(seq)) continue;
+      if (page.objects.length >= MAX_PAGE_OBJECTS) {
+        const remaining = list.length - listIndex;
+        issues.push({
+          page: pageNo,
+          where: "",
+          detail: `Page limit reached: ${remaining} further object${remaining === 1 ? "" : "s"} not imported (${MAX_PAGE_OBJECTS.toLocaleString("en-US")} per page).`,
+        });
+        break;
+      }
+      convertObject(seq);
+    }
+
+    // Name the frames that failed, but do not bury the report under thousands.
+    for (const failure of skipped.slice(0, 10)) {
+      issues.push({
+        page: pageNo,
+        where: failure.where,
+        detail: `One object could not be read and was skipped: ${failure.detail}`,
+      });
+    }
+    if (skipped.length > 10) {
+      issues.push({
+        page: pageNo,
+        where: "",
+        detail: `${skipped.length - 10} more object${skipped.length - 10 === 1 ? "" : "s"} could not be read and were skipped.`,
+      });
     }
 
     if (!page.objects.length && !page.background) {
@@ -495,6 +561,26 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
   };
 
   return { doc, report };
+}
+
+/**
+ * Work only the page can do. The import worker has no DOM, so it cannot parse a
+ * frame's HTML to measure it or know which web fonts the page has loaded. The
+ * page calls this after the worker returns; it is safe to call more than once
+ * because the old fit notes are replaced, not added to.
+ */
+export function finishImportOnPage(result: PubImportResult): PubImportResult {
+  if (typeof document === "undefined") return result;
+  const { doc, report } = result;
+  doc.pages.forEach((page, index) => {
+    for (const obj of page.objects) {
+      if (obj.kind !== "text" || obj.name !== "Publisher text") continue;
+      const issue = fitIssue(obj, index + 1);
+      if (issue) report.issues.push(issue);
+    }
+  });
+  for (const font of report.fonts) font.available = isFontAvailable(font.name);
+  return result;
 }
 
 interface TextBuildArgs {
@@ -835,6 +921,12 @@ function round(value: number, digits: number): number {
   return Math.round(value * p) / p;
 }
 
+/** One line for a report, without a stack from a minified bundle. */
+function oneLineError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.split("\n")[0].trim() || "no message";
+}
+
 /** A frame position the report can point at, in inches from the page corner. */
 function frameLocation(x: number, y: number, w: number, h: number): string {
   const inch = (value: number) => round(value / 72, 1);
@@ -847,6 +939,18 @@ function frameLocation(x: number, y: number, w: number, h: number): string {
  * loses lines on screen and in print, so record both cases instead of letting
  * the change pass unmentioned.
  */
+function fitIssue(obj: TextObject, pageNo: number): PubIssue | null {
+  const fit = textFit(obj);
+  if (!fit || (fit.scale >= 0.98 && !fit.clipped)) return null;
+  return {
+    page: pageNo,
+    where: frameLocation(obj.x, obj.y, obj.w, obj.h),
+    detail: fit.clipped
+      ? `Text still needs ${Math.ceil(fit.needed)} pt at ${Math.round(fit.scale * 100)}% of its set size; the frame holds ${Math.floor(fit.available)} pt, so the rest is clipped.`
+      : `Text was shrunk to ${Math.round(fit.scale * 100)}% of its set size to fit the frame.`,
+  };
+}
+
 function textFit(obj: TextObject): { scale: number; needed: number; available: number; clipped: boolean } | null {
   if (typeof document === "undefined") return null;
   const paragraphs = parseRichText(obj.html, obj.style.align);
@@ -872,7 +976,6 @@ const FONT_PROBE_SIZE = 72;
  * without canvas (builds, scripts) treats the font as available.
  */
 function isFontAvailable(name: string): boolean {
-  if (typeof document === "undefined") return true;
   const ctx = metricsContext();
   if (!ctx) return true;
   const family = name.replace(/"/g, "");
@@ -1002,6 +1105,7 @@ function buildFlows(
   pageW: number,
   pageH: number,
   fonts: Set<string>,
+  issues: PubIssue[],
 ): Map<number, string> {
   const pageOf = new Map<number, number>();
   const visit = (seq: number, page: number) => {
@@ -1047,6 +1151,17 @@ function buildFlows(
     frames.sort(
       (a, b) => a.page - b.page || a.y - b.y || a.x - b.x || a.seqNum - b.seqNum,
     );
+    if (frames.length > MAX_LINKED_FRAMES) {
+      const firstCut = frames[MAX_LINKED_FRAMES];
+      issues.push({
+        page: (pageOf.get(firstCut.seqNum) ?? 0) + 1,
+        where: frameLocation(firstCut.x, firstCut.y, firstCut.w, firstCut.h),
+        detail: `A linked text chain of ${frames.length} frames was cut to ${MAX_LINKED_FRAMES}; its remaining frames are left empty.`,
+      });
+      // Explicit empties, or the frames past the cap would show the whole story.
+      for (const frame of frames.slice(MAX_LINKED_FRAMES)) html.set(frame.seqNum, "");
+      frames.length = MAX_LINKED_FRAMES;
+    }
     const flow = flowStory(story, quill, palette, frames, fonts);
     frames.forEach((frame, index) => html.set(frame.seqNum, flow.html[index] ?? ""));
   }

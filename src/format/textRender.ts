@@ -7,13 +7,18 @@ let cachedCtx: CanvasRenderingContext2D | null | undefined;
 /** A canvas used only for measuring the same fonts the editor paints with. */
 export function metricsContext(): CanvasRenderingContext2D | null {
   if (cachedCtx !== undefined) return cachedCtx;
-  if (typeof document === "undefined") {
-    cachedCtx = null;
-    return null;
+  if (typeof document !== "undefined") {
+    cachedCtx = document.createElement("canvas").getContext("2d");
+    return cachedCtx;
   }
-  const canvas = document.createElement("canvas");
-  cachedCtx = canvas.getContext("2d");
-  return cachedCtx;
+  // An import worker has no document but can still measure with a canvas, so
+  // the text it flows across linked frames matches the page.
+  if (typeof OffscreenCanvas !== "undefined") {
+    cachedCtx = new OffscreenCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D | null;
+    return cachedCtx;
+  }
+  cachedCtx = null;
+  return null;
 }
 
 export function runSize(run: TextRun, obj: TextObject): number {
@@ -103,6 +108,16 @@ function countSpaces(line: PlacedLine): number {
 }
 
 /**
+ * A browser rounds each glyph advance to 1/64 px when it lays out HTML, so a
+ * line can be up to about half a point wider on screen than the canvas
+ * measures it. Wrap this much inside the column, or the editor breaks a line
+ * the export keeps whole and the frame clips one line the PNG does not.
+ */
+function wrapSafety(colW: number): number {
+  return 0.5 + colW * 0.001;
+}
+
+/**
  * Wraps each paragraph at the column width, records per-paragraph line-height
  * and space-after, then distributes the lines across balanced columns.
  */
@@ -121,10 +136,12 @@ export function layoutText(
     const left = Math.max(0, para.leftIndent);
     const right = Math.max(0, para.rightIndent);
     const available = Math.max(20, colW - left - right);
+    // Break lines a little early, but keep the full width for alignment.
+    const wrapWidth = Math.max(20, available - wrapSafety(colW));
     const firstIndent = para.firstLineIndent;
-    const firstWidth = Math.max(20, available - firstIndent);
+    const firstWidth = Math.max(20, wrapWidth - firstIndent);
     const wrapped: PlacedLine[] = para.runs.length
-      ? wrapRuns(para.runs, available, measure, firstWidth)
+      ? wrapRuns(para.runs, wrapWidth, measure, firstWidth)
       : [{ runs: [], width: 0, hard: true }];
     // A missing multiplier would make every height NaN and break both the
     // overflow report and the fit search, so fall back to the editor's default.
