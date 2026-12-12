@@ -221,6 +221,11 @@ function drawUnderline(
  * between words is a pen move rather than a space glyph. Justified text needs
  * that, and so does an embedded font: jsPDF gives a custom face no width for the
  * space character, so a drawn space closes up in some viewers.
+ *
+ * Where a segment starts is the layout's decision: `measure` is the editor's own
+ * measurement, so the PDF's words sit where the editor put them. jsPDF still
+ * advances the pen inside a word by its own widths, which is the one place the
+ * two can differ.
  */
 function drawSegmentedRun(
   doc: jsPDF,
@@ -346,12 +351,12 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
       const text = isLast ? placed.text.replace(/\s+$/, "") : placed.text;
               const runStart = x;
       if (text) {
-        // An embedded face is measured by jsPDF, which owns the widths it will
-        // draw with; any other run is measured on the canvas, like the editor.
+        // Justified text and every embedded face are drawn word by word so a
+        // space is a pen move. The widths are the layout's own, embedded face
+        // or not, so a line stays where the editor put it instead of drifting
+        // with jsPDF's reading of the font.
         if (extra > 0 || face) {
-          const measure = face
-            ? (segment: string) => doc.getTextWidth(segment)
-            : (segment: string) => measureRun(ctx, segment, run, textObj);
+          const measure = (segment: string) => measureRun(ctx, segment, run, textObj);
           x = drawSegmentedRun(doc, text, x, baseline, extra, measure, rad, cx, cy, obj.rotation);
         } else {
           drawRotatedText(doc, text, x, baseline, rad, cx, cy, obj.rotation);

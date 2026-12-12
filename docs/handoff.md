@@ -110,9 +110,13 @@ picker note.
   the bytes of an installed font.
 - **The space fault.** jsPDF gives a custom face no width for the space
   character, so a line of Source Serif first came out as `SourceSerifregular.`.
-  A run is now drawn word by word with a pen move between words, measured by
-  jsPDF's own widths (`drawSegmentedRun` in `src/export/pdf.ts`), so the text
-  extracts and renders with its spaces.
+  A run is now drawn word by word with a pen move between words, each word at
+  the layout's own x (`drawSegmentedRun` in `src/export/pdf.ts`), so the text
+  extracts and renders with its spaces and a line does not drift: with the font
+  files registered, the layout's word starts on a line of Source Serif
+  (64.0, 96.7, 143.1, 196.8 pt) and the PDF's word boxes (64.0, 96.688,
+  143.072, 196.832 pt) agree within 0.1 pt. jsPDF still advances the pen inside
+  a word by its own widths, which is the one place the two can differ.
 - **Checked:** `tests/pdfFonts.test.ts` (5 cases) builds a real PDF in `bun test`
   and reads it back: `/FontName /Inter` and `/FontFile2` present, no embedded
   program for Arial, the style fallbacks, and every shipped file present and
