@@ -28,6 +28,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - Production build passes; the GitHub Pages deployment succeeds.
 - The diff harness runs on `SampleNewsletter.pub` against a PDF that Presswork exported itself: 6 pages, a contact sheet, a score per page and a report file. That proves the wiring only; no Publisher-exported PDF has been compared yet.
 - Frames shrink their text to fit instead of clipping it, through one search in `fitText` that the editor, PNG and PDF all use. On `SampleNewsletter.pub` this removed all 7 clipped frames: the page-1 headlines "Living and Learning in Class X", "What it means to be an American" and "Strictly Jazz" now print whole at 55–82% of their set size, and the small overflows on pages 2–4 arrive at 96%. The `--self` diff moved from 3.16 / 2.75 / 2.63 / 2.26 / 0.00 / 0.00% to 2.94 / 2.76 / 2.64 / 2.26 / 0.00 / 0.00%, so page 1 improved by 0.22 point and no page got worse by more than 0.01 point. The report now lists each shrunk frame and its percentage. A frame that still overflows at 50% keeps clipping and is reported as such; the sample has none. The editor was then measured against the PNG for every shrunk frame: all 10 keep the PNG's line count, and 9 fit exactly; the page-4 6.4 pt caption frame is 1 pt taller from the browser rounding its line boxes. The fix is that `layoutText` now wraps 0.5 pt plus 0.1% inside the column, because the browser rounds glyph advances and the canvas does not. Horizontal overflow, where a frame is wider than the page, is still cut, because shrink-to-fit only works on height.
+- Publisher 2002+ tables import as real tables, not flattened text. The Contents table record (chunk 0x10) gives the grid, the cells chunk (0x63) gives each cell's corners and margins, and the Quill story is split into cells on its 0x0F separators. The stored column widths and row heights are scaled to the table's frame, so the editor, PNG and PDF draw the same grid, and a cell can be typed into. Checked 12 December 2026 on a stored document in the built app: a 3 × 3 table drew its eight cells, the merged cell spanned two columns, header cells kept their bold and right-aligned prices, and typing in a cell reached the saved draft. Cell fills and cell rules are separate shape records and are not recovered; the report says so per table, and a cell that shrinks or clips is now reported too. No Publisher file with a table has been tested, so this is unverified against real files.
 - Imports run in a Web Worker with per-page progress and a 90-second cutoff. A damaged record costs one object, not a page; the 1,500-object page limit is reported; a cyclic Escher group or a linked story over 200 frames is stopped and reported. A cut file still fails with one sentence that names the stream. Checked 12 December 2026 in headless Chrome against the built app: the newsletter imports through the worker (6 pages, 58 text frames, 9 placeholders, 19 differences), the tab kept painting during the import, a 3,000-byte cut fails with `Stream "Contents" is truncated`, and a 150,000-byte cut imports with its three damaged streams named.
 - `bun test` covers the four import readers with synthetic bytes, so it runs on CI with no fixtures: the compound-file header, FAT and directory (a stream found by path and by bare name); the Contents page size, page list, page record, shape record and palette; a Quill story with a bold and an italic run, a paragraph style, the font table and the colour table; an Escher shape with geometry, fill, line and margins plus a PNG picture. Each reader also has a damaged-input case: a wrong CFB signature, a file cut before its directory, a cut stream, a cut Contents trailer or record, a cut TEXT chunk, and a cut Escher record. Damage now fails with a message that names the stream, except a damaged optional Quill chunk, which costs only that formatting.
 
@@ -35,7 +36,8 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 
 - No committed `.pub` fixture corpus (a handful of Apache POI samples were used for spot checks), and no comparison against Publisher-exported PDFs. The diff harness has only been run against a PDF that Presswork itself exported.
 - No real Publisher file with a non-empty master page has been tested; both POI sample masters are empty, so master merging is verified with a synthetic fixture.
-- The parser tests cover the four readers only. Model building, the report and both exporters still have no automated tests, and no fixture file is committed.
+- The parser tests cover the four readers only, plus table records and the table import; model building, the report and both exporters still have no automated tests, and no fixture file is committed.
+- No Publisher file with a table has been imported. The grid, the column and row sizes, the cell list and the 0x0F cell separator are checked against synthetic bytes shaped like the implementation. Cell fills and rules are not read, and neither are the TCD cell ends that some 2k2 stories use instead of separators.
 - The report names each known loss and where it is, but it cannot recover the content it reports; missing fonts still fall back to a generic sans-serif.
 
 ## The trust bar
@@ -65,7 +67,7 @@ The numbered steps below are ordered by how directly each one builds trust in an
 | 6 | 5. Merge master pages | M | Biggest remaining structural gap on multi-page documents. **Done 5 Dec 2026**; tested with a synthetic master because both POI sample masters are empty. |
 | 7 | 7. Text fit instead of clipping | M | Invisible data loss; rank rises once the report shows how often, and only after fonts are named. |
 | 8 | 10. Survive a hostile file (worker, guards, reported limits) | M | A frozen tab loses a user faster than a missing font. |
-| 9 | 8. Rebuild tables | L | High visibility, only worth it if the corpus shows tables. |
+| 9 | 8. Rebuild tables | L | High visibility, only worth it if the corpus shows tables. **Done 12 Dec 2026** for the grid and cell text; cell fills and rules remain. |
 | 10 | 11. Finish the handoff (save in place, bleed, page ranges) | M–L | Matters after the first review, not during it. |
 | 11 | 9. Render TIFF/WMF/EMF pictures | L | Step 3's placeholders already cover the trust problem. |
 
@@ -212,15 +214,17 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Next after this:** step 10, toughen the parser for real-world files. The reported loss that remains is horizontal: a frame wider than the page still cuts its text at the page edge.
 
-### 8. Rebuild tables as tables — L
+### 8. Rebuild tables as tables — done for the grid (12 Dec 2026), cell rules remain — L
 
-**Why:** tables currently become paragraphs, losing cell borders, column widths and alignment. Common in newsletters and price lists, and very visible.
+**Why:** tables used to become paragraphs, losing cell borders, column widths and alignment. Common in newsletters and price lists, and very visible.
 
-**Work:** reconstruct a cell grid from the Escher/Contents records; render a real table object with borders, padding and column widths. Fall back to positioned text when the grid cannot be recovered.
+**Status:** a table record now becomes a `table` object with the grid it stores: column widths and row heights from the table record (chunk 0x10, block 0x6d, columns first), one cell per record from the cells chunk (0x63) with its grid corners and margins, and the story split into cells on its 0x0F separators. Cell text keeps its fonts, sizes, alignment, spacing and indents. The stored sizes are scaled to the table frame, so the editor, PNG and PDF share one grid through `src/format/tableLayout.ts`. Cells are top-anchored, the four cell margins become one padding value because the model stores one, and a table with more than 2,000 cells is treated as damage. When the cell text cannot be paired with the cells, the old flattened-text fallback runs and is reported. Checked 12 December 2026: `bun test` 38 pass (5 new table cases over the Contents reader and the import), build clean, and a stored 3 × 3 table in the built app drew eight cells with the merged cell two columns wide; typing in a cell reached the saved draft. An auditor run found and I fixed two real faults: a cell without a style crashed the PNG export, and 0x0F could reach ordinary flowed text.
 
-**Done when:** a table fixture matches the original structure and remains editable.
+**Still missing:** each cell's fill and its rules are stored as separate Escher shapes (client data 0x6802 with 0x2001–0x2007) and are not read, so a table prints without inner rules. The 2k2 `TCD` chunk that gives cell ends directly is not read either. Nothing has been checked against a real Publisher table, because no table fixture exists.
 
-**Touches:** `src/model/types.ts`, `src/format/pub/`, `src/components/`, exporters.
+**Work left:** read the cell and rule shapes, honour Publisher's TCD cell ends, and compare against a Publisher-exported PDF of a table-heavy file.
+
+**Touches:** `src/model/types.ts`, `src/format/pub/`, `src/format/tableLayout.ts`, `src/components/`, exporters.
 
 ### 9. Render TIFF/WMF/EMF pictures — L
 
@@ -254,9 +258,9 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ## Suggested sequence
 
-`1 → 2 → 7 → 10 → 8 → 11 → 9` (items 3, 4, 4a and 5 done 4–5 Dec 2026; 7 and 10 done 12 Dec 2026; step 6's disclosure half shipped with 3)
+`1 → 2 → 7 → 10 → 8 → 11 → 9` (items 3, 4, 4a and 5 done 4–5 Dec 2026; 7, 10 and 8 done 12 Dec 2026; step 6's disclosure half shipped with 3)
 
-Step 1 is still waiting on files; the rest can proceed on the POI samples. Text fit (7) is the next visible fidelity gap.
+Step 1 is still waiting on files; the rest can proceed on the POI samples. Step 11, finishing the handoff path, is next. Step 8's remaining half — cell fills and rules — needs a real table file more than it needs code.
 
 ## Ranked ideas beyond the fidelity work
 
@@ -311,6 +315,7 @@ Two cautions. Preflight cannot say much about print until bleed and crop marks e
 | `src/format/pub/escher.ts` | Geometry, fills, pictures |
 | `src/format/pub/index.ts` | Import orchestration, report, model building |
 | `src/format/textRender.ts` | Shared text layout and metrics for screen, PNG and PDF |
+| `src/format/tableLayout.ts` | Table grid and cell boxes, shared by screen, PNG and PDF |
 | `src/export/pdf.ts` | PDF export (base-14 fonts today) |
 | `src/export/png.ts` | PNG export of the current page |
 | `src/format/project.ts` | `.presswork` serialise/parse |

@@ -5,11 +5,11 @@ then open the files the current step names. Old conversations are not needed.
 
 ## Where we are
 
-| | |
-| --- | --- |
+| | | |
+| --- | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness) |
-| Next | Step 8, rebuild tables |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness), step 8 (rebuild tables) |
+| Next | Step 11, finish the handoff path (save in place, bleed, page ranges) |
 
 ## Rules for one step
 
@@ -55,65 +55,70 @@ then open the files the current step names. Old conversations are not needed.
   worker, which measures with `OffscreenCanvas`; the app check below covers that
   path, but this gate does not compare the two documents.
 
-## Last step: 10, parser toughness
+## Last step: 8, rebuild tables
 
-- `src/format/pub/importWorker.ts` and `src/lib/pubImport.ts` import the file in
-  a Web Worker. The worker posts `{stage, done, total}` and the app shows
-  "Reading <file>…" or "Importing <file>… page N of M". A 90-second timer stops
-  the worker with one sentence. If a browser cannot start a worker, the same
-  import runs on the page through a dynamic import.
-- The app no longer imports the parser into its main bundle: `pub-*.js` and
-  `importWorker-*.js` are separate chunks.
-- The worker has no HTML parser, so it imports with `measureText: false` and
-  adds no shrink notes. `finishImportOnPage(result)` runs once on the page
-  before the document is handed over, adds the notes and re-answers font
-  availability against the page's loaded fonts. Measurement inside the worker
-  uses `OffscreenCanvas` through `metricsContext()`, so linked-frame flow still
-  wraps. The timeout is cancelled as soon as the worker answers, before that
-  final page work, so a slow measure cannot report a finished import as timed
-  out.
-- The page loop's object body is now `convertObject`, wrapped in `try/catch`: a
-  bad record costs one object. Counters and table notes are added only after
-  the object is pushed, so a skipped record cannot inflate the report. Up to 10
-  failures are listed by frame on that page, then one count.
-- The 1,500-object page cap is `MAX_PAGE_OBJECTS` and now trips at 1,500 (the
-  old `>` kept 1,501). Its issue still says how many objects were dropped.
-- Runaway-chain guards: the Escher group walk visits each group once and stops
-  at depth 64; a linked story longer than `MAX_LINKED_FRAMES` (200) is cut, the
-  cut is reported, and frames past it are emptied so they do not show the
-  whole story.
-- Checked: `bun test` 32 pass (new: 1,605 shapes keep 1,500 and report 105
-  dropped). `bun run build` clean. `--self` diff unchanged at 2.94 / 2.76 /
-  2.64 / 2.26 / 0.00 / 0.00%, 9 placeholders, 19 issues.
-- Checked in headless Chrome against the built app (`vite preview`):
-  - the newsletter imports through the worker: 6 pages, 58 text frames, 9
-    placeholders, 19 differences, and the page kept painting (16 animation
-    frames in 357 ms);
-  - a copy cut to 3,000 bytes fails with "This Publisher file is damaged and
-    cannot be opened. Stream \"Contents\" is truncated: sector 39 is past the
-    end of the file.";
-  - a copy cut to 150,000 bytes imports with three named truncated streams
-    (Quill, EscherDelayStm, EscherStm) and the "No drawable objects were
-    found" warning.
-- Not exercised: the 90-second timeout (no fixture hangs), and a file with
-  thousands of pages (the cap is per page, not per document).
-- Web fonts (Inter, Playfair Display, Source Serif 4, Archivo Black, Space
-  Mono) load only in the page, not the worker. Text in one of those families
-  could flow across linked frames differently there. No sample font is one of
-  them.
+- A Publisher 2002+ table no longer becomes one block of text. `contents.ts`
+  reads the table record (Contents chunk type 0x10): rows in block 0x66,
+  columns in 0x67, the cells chunk's sequence number in 0x6B, and the grid
+  sizes in 0x6D (columns first, then rows; only the sizes are used, because the
+  renderer scales them to the frame). The cells chunk (type 0x63) holds array
+  block 0x02 with one record per cell: first and last row in 0x01/0x02, first
+  and last column in 0x03/0x04, and the four text margins in 0x0A–0x0D.
+- The cell text is one Quill story, separated by 0x0F, in reading order, with a
+  merged cell appearing once. `buildTable` in `src/format/pub/index.ts` splits
+  the story on that separator. If the counts do not pair, it tries one
+  paragraph per cell; if that fails too it keeps the old flattened text and
+  reports it. `quill.ts` now keeps 0x0F so the split is possible, and both
+  `storyToHtml` and the linked-frame flow strip it, so it can never reach
+  ordinary text.
+- New model kind `table` with `columns`, `rows`, `cells` (grid corner, spans,
+  html, `TextStyle`), `fill`, `stroke` and `radius`. `src/format/tableLayout.ts`
+  scales the stored grid to the frame and builds one text object per cell, so
+  the editor, PNG and PDF lay a cell out with the same engine as a frame.
+- The editor draws the grid as absolutely placed cells. Double-click the table
+  to edit, click a cell to type in it, and the cell text is saved as you type;
+  the whole edit is one undo step, recorded when the editing session ends.
+- Report: a rebuilt table gets one note naming its size and the loss (cell
+  fills and rules are separate shape records). A cell that shrinks or clips is
+  reported once per table, because cells are measured on the page like frames.
+  A table too damaged to pair with its text keeps the flattened note.
+- Limits worth knowing: the four cell margins become one padding value (the
+  model stores one), cells are top-anchored, and a table over 2,000 cells or
+  64 columns is treated as damage. Cell fills and cell rules are **not**
+  recovered; a table prints with its frame's own fill and line only.
+- Checked: `bun test` 38 pass (5 new cases: the table record fields, a non-table
+  shape staying null, the import pairing cell text with cells, the fallback,
+  and grid scaling), `bun run build` clean with the worker still a separate
+  chunk. In the built app through `vite preview` I restored a stored document
+  with a 3 × 3 table: eight cells drew at their own positions and sizes, the
+  merged cell spanned two columns, header cells kept bold and prices right
+  aligned, and typing in a cell reached the saved draft. No console errors.
+- An auditor run found two faults that are now fixed: a cell without a style
+  crashed the PNG export (`textObject` now always merges the default style, and
+  `normalizeTable` fills a missing one), and 0x0F could reach linked-frame text.
+  The auditor also produced a PNG and a PDF of a table; I did not open them.
+- Not exercised: any real Publisher file with a table. The grid, the sizes, the
+  cell list and the 0x0F split are checked against synthetic bytes only. The
+  2k2 `TCD` chunk, which some files use to give cell ends directly, is not read.
 
-## Next step: 8, rebuild tables
+## Next step: 11, finish the handoff path
 
-Goal: a Publisher table imports as a table, not flattened text. Start with
-`ROADMAP.md` section 8, then the table record in `contents.ts` and the
-`isTable` branch in `src/format/pub/index.ts`.
+Goal: a `.pub` becomes a reviewed PDF, or a `.presswork` reopens as the same
+file without workarounds. Start with `ROADMAP.md` section 11, then
+`src/lib/files.ts` (save currently downloads a new file each time) and
+`src/export/pdf.ts` (RGB and base-14 fonts today; no bleed, crop marks or page
+range).
 
 ## Small follow-ups worth folding into a later step
 
 - Horizontal overflow is not fitted and not reported. A line wider than its
   frame is cut at the right edge; page 1's subhead shows it.
+- Cell fills and rules, and the TCD cell ends, wait on a real table fixture.
 - While a frame is edited, `EditableText` keeps the HTML it captured at mount, so
-  an inline heading size stays at the old value until blur.
+  an inline heading size stays at the old value until blur. A table cell has the
+  same rule.
+- Blur does not end a table edit session; clicking the page does. Moving between
+  cells keeps the session open.
 - Nothing in `scripts/diffPage.ts` asserts that every text frame fits after
   import. The unit tests use a proportional stand-in for canvas measuring.
 - `tsconfig.json` covers only `src`, so `tests/` is never typechecked.
