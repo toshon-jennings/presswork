@@ -8,7 +8,7 @@ then open the files the current step names. Old conversations are not needed.
 | | | |
 | --- | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness), step 8 (rebuild tables) |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables) |
 | Next | Step 11, finish the handoff path (save in place, bleed, page ranges) |
 
 ## Rules for one step
@@ -54,8 +54,34 @@ then open the files the current step names. Old conversations are not needed.
 - This check imports with `importPub` on the page. The app imports in the
   worker, which measures with `OffscreenCanvas`; the app check below covers that
   path, but this gate does not compare the two documents.
+- Re-run 12 December 2026 on `SampleNewsletter.pub`: exit 0, the same 10 shrunk
+  frames, nine at their canvas height and the page-4 caption frame `+1.0`.
 
-## Last step: 8, rebuild tables
+## Last step: 10, parser toughness (continued)
+
+- The two gaps step 10 named were the timeout path and a document with
+  thousands of pages. Both are now exercised; the parser needed no change.
+- `tests/importWorker.test.ts` (new, 3 cases) drives `importPubInWorker` against
+  a stand-in worker, because the real one cannot run here: a worker that never
+  answers is stopped by the timer and rejects with "Reading slow.pub was stopped
+  after 0 seconds; the file may be damaged or too large."; a `done` reply stops
+  the worker and keeps the document; an `error` reply rejects with the sentence
+  the worker sent. `bun test` is 43 passing.
+- Size: a synthetic 3,000-page × 100-shape model builds in 476 ms, so the
+  importer is not the risk. The page pane was. It mounted one `PageView` per
+  page: 2,000 pages × 100 objects gave 616,016 DOM nodes, 87 MB of HTML and
+  3.2 s to mount.
+- Fix: `ThumbPreview` in `src/components/PagePane.tsx` draws a page when it
+  comes within 600 px of the page list and keeps it after that. The same 2,000
+  pages now mount in 99 ms and 12,016 nodes, and a scroll to page 1,201 draws
+  the pages around it.
+- Measured in headless Chrome with a document built by `buildDocument` and the
+  real `PagePane`, not with a real `.pub` of many pages. The visible thumbnails
+  still draw; the ones below the list draw as they approach it.
+- Still not done in this step: fuzzing the OLE and Contents readers (the tests
+  use hand-cut bytes), and a real large file.
+
+## Earlier step: 8, rebuild tables
 
 - A Publisher 2002+ table no longer becomes one block of text. `contents.ts`
   reads the table record (Contents chunk type 0x10): rows in block 0x66,
