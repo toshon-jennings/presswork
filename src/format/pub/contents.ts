@@ -6,7 +6,7 @@
  * libmspub (MPL-2.0) by the Document Liberation Project.
  */
 
-import { BinReader, BlockType, parseBlock, skipBlock } from "./binary";
+import { BinReader, BlockType, StreamFormatError, parseBlock, skipBlock } from "./binary";
 
 export const ChunkType = {
   UNKNOWN: 0,
@@ -86,10 +86,23 @@ export function parseContents(bytes: Uint8Array): ContentsResult {
 
   r.seek(0x1a);
   const trailerOffset = r.u32();
-  if (trailerOffset >= bytes.length || trailerOffset < 4) return result;
+  // 0 and 0xffffffff are the "no directory" sentinels early files use.
+  if (trailerOffset < 4 || trailerOffset === 0xffffffff) return result;
+  if (trailerOffset >= bytes.length) {
+    throw new StreamFormatError(
+      "Contents",
+      `the chunk directory offset 0x${trailerOffset.toString(16)} is past the end of the stream (0x${bytes.length.toString(16)}).`,
+    );
+  }
   r.seek(trailerOffset);
   const trailerLength = r.u32();
   if (trailerLength < 8) return result;
+  if (trailerOffset + trailerLength > bytes.length) {
+    throw new StreamFormatError(
+      "Contents",
+      `the chunk directory at 0x${trailerOffset.toString(16)} claims ${trailerLength} bytes, but the stream ends at 0x${bytes.length.toString(16)}.`,
+    );
+  }
 
   const chunks: ContentChunk[] = [];
   let lastSeenSeqNum = -1;
@@ -132,6 +145,7 @@ export function parseContents(bytes: Uint8Array): ContentsResult {
   }
 
   for (const chunk of chunks) {
+    assertChunkFits(r, chunk);
     r.seek(chunk.offset);
     if (chunk.type === ChunkType.DOCUMENT) parseDocumentChunk(r, chunk, result);
     else if (chunk.type === ChunkType.PALETTE) parsePaletteChunk(r, chunk, result);
@@ -147,6 +161,7 @@ export function parseContents(bytes: Uint8Array): ContentsResult {
   }
   for (const chunk of chunks) {
     if (chunk.type !== ChunkType.PAGE) continue;
+    assertChunkFits(r, chunk);
     r.seek(chunk.offset);
     try {
       parsePageChunk(r, chunk, result);
@@ -160,6 +175,18 @@ export function parseContents(bytes: Uint8Array): ContentsResult {
     result.heightEmu = result.heightEmu || 10058400;
   }
   return result;
+}
+
+/** A record that claims more bytes than the stream holds means the file is cut. */
+function assertChunkFits(r: BinReader, chunk: ContentChunk): void {
+  r.seek(chunk.offset);
+  const declared = r.u32();
+  if (declared > 0 && chunk.offset + declared > r.length) {
+    throw new StreamFormatError(
+      "Contents",
+      `the record at 0x${chunk.offset.toString(16)} claims ${declared} bytes, but the stream ends at 0x${r.length.toString(16)}.`,
+    );
+  }
 }
 
 function parseContentChunkReference(

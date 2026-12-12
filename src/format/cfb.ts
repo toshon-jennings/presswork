@@ -19,6 +19,11 @@ export interface CfbStream {
 
 export interface CfbContents {
   streams: CfbStream[];
+  /**
+   * Damage found while reading, one line per stream. A truncated stream is
+   * returned empty and named here, so the caller can report it.
+   */
+  warnings: string[];
   /** Case-insensitive lookup by full path ("Quill/QuillSub/CONTENTS") or bare name. */
   get(name: string): Uint8Array | null;
   has(name: string): boolean;
@@ -158,7 +163,7 @@ export function readCfb(bytes: Uint8Array): CfbContents {
   const miniFat: number[] = [];
   for (let i = 0; i + 4 <= miniFatData.length; i += 4) miniFat.push(mdv.getUint32(i, true));
 
-  const readMini = (start: number, size: number): Uint8Array => {
+  const readMini = (start: number, size: number, path: string): Uint8Array => {
     const out = new Uint8Array(size);
     const seen = new Set<number>();
     let sector = start;
@@ -172,15 +177,30 @@ export function readCfb(bytes: Uint8Array): CfbContents {
       written += miniSectorSize;
       sector = miniFat[sector];
     }
+    if (written < size) {
+      throw new CfbError(`Stream "${path}" is truncated: its mini stream holds ${written} of ${size} bytes.`);
+    }
     return out;
   };
 
-  const readStream = (entry: DirEntry): Uint8Array => {
+  const readStream = (entry: DirEntry, path: string): Uint8Array => {
     if (entry.size === 0) return new Uint8Array(0);
-    if (entry.size < miniCutoff) return readMini(entry.start, entry.size);
+    if (entry.size < miniCutoff) return readMini(entry.start, entry.size, path);
+    const wantedSectors = Math.ceil(entry.size / sectorSize);
+    const sectors = chain(entry.start);
+    const missing = sectors.slice(0, wantedSectors).find((sector) => !inFile(sectorOffset(sector), sectorSize));
+    if (missing !== undefined) {
+      throw new CfbError(`Stream "${path}" is truncated: sector ${missing} is past the end of the file.`);
+    }
+    if (sectors.length < wantedSectors) {
+      throw new CfbError(
+        `Stream "${path}" is truncated: it needs ${wantedSectors} sectors but its chain holds ${sectors.length}.`,
+      );
+    }
     return readChain(entry.start, entry.size);
   };
 
+  const warnings: string[] = [];
   const streams: CfbStream[] = [];
   const visited = new Set<number>();
   const walk = (index: number, prefix: string) => {
@@ -195,8 +215,9 @@ export function readCfb(bytes: Uint8Array): CfbContents {
     } else if (entry.type === 2) {
       const path = `${prefix}${entry.name}`;
       try {
-        streams.push({ path, name: entry.name, data: readStream(entry) });
-      } catch {
+        streams.push({ path, name: entry.name, data: readStream(entry, path) });
+      } catch (error) {
+        warnings.push(error instanceof Error ? error.message : String(error));
         streams.push({ path, name: entry.name, data: new Uint8Array(0) });
       }
     }
@@ -208,6 +229,7 @@ export function readCfb(bytes: Uint8Array): CfbContents {
 
   return {
     streams,
+    warnings,
     get(name: string): Uint8Array | null {
       const wanted = name.toLowerCase().replace(/^\/+/, "");
       const direct = byPath.get(wanted);

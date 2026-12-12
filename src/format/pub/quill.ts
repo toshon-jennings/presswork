@@ -7,7 +7,7 @@
  * libmspub (MPL-2.0) by the Document Liberation Project.
  */
 
-import { BinReader, BlockType, parseBlock } from "./binary";
+import { BinReader, BlockType, StreamFormatError, parseBlock } from "./binary";
 
 const EMUS_IN_INCH = 914400;
 const POINTS_IN_INCH = 72;
@@ -102,7 +102,19 @@ export function parseQuill(bytes: Uint8Array): QuillResult {
     listOffset = r.u32();
     for (let i = 0; i < numChunks && i < 512; i++) {
       const ref = parseQuillChunkReference(r);
-      if (ref && ref.offset + ref.length <= bytes.length) chunkRefs.push(ref);
+      if (!ref) continue;
+      if (ref.offset + ref.length > bytes.length) {
+        // A cut text block means the file is damaged; a cut formatting chunk
+        // only costs that formatting, so the text still arrives.
+        if (ref.name === "TEXT") {
+          throw new StreamFormatError(
+            "Quill/QuillSub/CONTENTS",
+            `the TEXT chunk at 0x${ref.offset.toString(16)} claims ${ref.length} bytes, but the stream ends at 0x${bytes.length.toString(16)}.`,
+          );
+        }
+        continue;
+      }
+      chunkRefs.push(ref);
     }
   }
 

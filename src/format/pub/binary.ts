@@ -80,6 +80,17 @@ export class BinReader {
   }
 }
 
+/**
+ * A record that runs past the end of its stream: the file is damaged, so the
+ * reader names the stream instead of returning half-read data.
+ */
+export class StreamFormatError extends Error {
+  constructor(stream: string, detail: string) {
+    super(`${stream}: ${detail}`);
+    this.name = "StreamFormatError";
+  }
+}
+
 export function toFixedPoint(value: number): number {
   const fractional = (value & 0xffff) / 65536;
   const integral = value >> 16;

@@ -6,7 +6,7 @@
  * libmspub (MPL-2.0) by the Document Liberation Project.
  */
 
-import { BinReader, toFixedPoint } from "./binary";
+import { BinReader, StreamFormatError, toFixedPoint } from "./binary";
 
 const T = {
   DGG_CONTAINER: 0xf000,
@@ -142,6 +142,16 @@ export interface EscherResult {
   delayIndices: number[];
 }
 
+/** A record that claims more bytes than the stream holds means the file is cut. */
+function assertRecordFits(length: number, record: Record, what: string): void {
+  if (record.contentsOffset + record.contentsLength > length) {
+    throw new StreamFormatError(
+      "Escher/EscherStm",
+      `the ${what} record at 0x${record.contentsOffset.toString(16)} claims ${record.contentsLength} bytes, but the stream ends at 0x${length.toString(16)}.`,
+    );
+  }
+}
+
 function parseRecord(r: BinReader): Record {
   const initial = r.u16();
   const type = r.u16();
@@ -221,10 +231,12 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
 
   const dgg = findContainer(r, fakeRoot, [T.DGG_CONTAINER]);
   if (dgg) {
+    assertRecordFits(bytes.length, dgg, "drawing group");
     // The BStore container lives inside the DGG container, so continue the
     // forward scan from the position findContainer left us at.
     const bsc = findContainer(r, fakeRoot, [T.B_STORE_CONTAINER]);
     if (bsc) {
+      assertRecordFits(bytes.length, bsc, "picture store");
       let currentDelayIndex = 1;
       r.seek(bsc.contentsOffset);
       const bscEnd = Math.min(bytes.length, bsc.contentsOffset + bsc.contentsLength);
@@ -468,12 +480,14 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
     // Each drawing group is scanned forward from the last consumed offset.
     const dg = findContainer(r, fakeRoot, [T.DG_CONTAINER]);
     if (!dg) break;
+    assertRecordFits(bytes.length, dg, "drawing");
     r.seek(dg.contentsOffset);
     let guard = 0;
     for (;;) {
       if (guard++ > 500) break;
       const spgr = findContainer(r, dg, [T.SPGR_CONTAINER]);
       if (!spgr) break;
+      assertRecordFits(bytes.length, spgr, "shape group");
       const roots: EscherElement[] = [];
       parseShapeGroup(
         spgr,
@@ -629,6 +643,12 @@ export function parseEscherDelayStm(bytes: Uint8Array): EscherImage[] {
   let guard = 0;
   while (!r.atEnd() && r.tell() + 8 <= bytes.length && guard++ < 20000) {
     const record = parseRecord(r);
+    if (record.contentsOffset + record.contentsLength > bytes.length) {
+      throw new StreamFormatError(
+        "Escher/EscherDelayStm",
+        `the picture record at 0x${(record.contentsOffset - 8).toString(16)} claims ${record.contentsLength} bytes, but the stream ends at 0x${bytes.length.toString(16)}.`,
+      );
+    }
     const type = blipTypeToImageType(record.type);
     if (type) {
       const start = blipStartOffset(type, record.initial >> 4);
