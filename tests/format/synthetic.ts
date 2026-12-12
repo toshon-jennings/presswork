@@ -110,3 +110,85 @@ export function container(id: number, body: Uint8Array): Uint8Array {
 export function record(body: Uint8Array): Uint8Array {
   return new Bytes().u32(4 + body.length).push(body).bytes();
 }
+
+const SECTOR = 512;
+const END_OF_CHAIN = 0xfffffffe;
+const FREE_SECT = 0xffffffff;
+const FATSECT = 0xfffffffd;
+const SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+function cfbHeader(firstDirSector: number): Uint8Array {
+  const h = new Bytes().push(SIGNATURE);
+  h.zeros(0x18 - 8);
+  h.u16(0x3e).u16(3); // minor then major version
+  h.u16(0xfffe); // little-endian
+  h.u16(9).u16(6); // 512-byte sectors, 64-byte mini sectors
+  h.zeros(0x28 - 0x22);
+  h.u32(0); // no directory sector count in version 3
+  h.u32(1); // one FAT sector
+  h.u32(firstDirSector);
+  h.u32(0); // transaction signature
+  h.u32(4096); // mini stream cutoff
+  h.u32(END_OF_CHAIN); // no mini FAT
+  h.u32(0);
+  h.u32(END_OF_CHAIN); // no DIFAT chain
+  h.u32(0);
+  h.u32(0); // first FAT sector listed in the header
+  while (h.length < SECTOR) h.u32(FREE_SECT);
+  return h.bytes();
+}
+
+function cfbDirEntry(
+  dir: Bytes,
+  index: number,
+  name: string,
+  type: number,
+  fields: { left?: number; right?: number; child?: number; start?: number; size?: number },
+): void {
+  const at = index * 128;
+  const codes = new Bytes().utf16(name).bytes();
+  for (let i = 0; i < codes.length; i++) dir.setU8(at + i, codes[i]);
+  dir.setU16(at + 64, (name.length + 1) * 2);
+  dir.setU8(at + 66, type);
+  dir.setU8(at + 67, 1);
+  dir.setU32(at + 68, fields.left ?? FREE_SECT);
+  dir.setU32(at + 72, fields.right ?? FREE_SECT);
+  dir.setU32(at + 76, fields.child ?? FREE_SECT);
+  dir.setU32(at + 116, fields.start ?? END_OF_CHAIN);
+  dir.setU32(at + 120, fields.size ?? 0);
+}
+
+/**
+ * A version-3 compound file with one FAT sector, one directory sector and one
+ * stream, either at the root or under Quill/QuillSub. Cut the result to make
+ * the stream short of the sectors it claims.
+ */
+export function compoundFile(payload: Uint8Array, name = "CONTENTS", nested = true): Uint8Array {
+  const dataSectors = Math.ceil(payload.length / SECTOR);
+  const file = new Bytes().push(cfbHeader(1));
+
+  const fat = new Bytes().u32(FATSECT).u32(END_OF_CHAIN);
+  for (let sector = 2; sector < 2 + dataSectors; sector++) {
+    fat.u32(sector === 1 + dataSectors ? END_OF_CHAIN : sector + 1);
+  }
+  while (fat.length < SECTOR) fat.u32(FREE_SECT);
+  file.push(fat.bytes());
+
+  const dir = new Bytes().zeros(4 * 128);
+  if (nested) {
+    cfbDirEntry(dir, 0, "Root Entry", 5, { child: 1, start: END_OF_CHAIN, size: 0 });
+    cfbDirEntry(dir, 1, "Quill", 1, { child: 2 });
+    cfbDirEntry(dir, 2, "QuillSub", 1, { child: 3 });
+    cfbDirEntry(dir, 3, name, 2, { start: 2, size: payload.length });
+  } else {
+    cfbDirEntry(dir, 0, "Root Entry", 5, { child: 1, start: END_OF_CHAIN, size: 0 });
+    cfbDirEntry(dir, 1, name, 2, { start: 2, size: payload.length });
+  }
+  while (dir.length < SECTOR) dir.zeros(SECTOR - dir.length);
+  file.push(dir.bytes());
+
+  file.push(payload);
+  // The header is not a sector: FAT, directory and data follow it.
+  while (file.length < SECTOR * 3 + dataSectors * SECTOR) file.zeros(1);
+  return file.bytes();
+}

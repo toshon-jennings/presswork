@@ -77,10 +77,6 @@ the loss is known.
 
 ## Small follow-ups worth folding into the next step
 
-- `CfbContents.warnings` is read only by the tests. Pass it into
-  `report.warnings` in `parsePubModel` so a cut stream reaches the dialog, and
-  stop `parsePubModel` saying "no Contents stream" when the stream exists but is
-  cut.
 - The three truncation checks (`assertChunkFits`, the Quill reference check and
   `assertRecordFits`) repeat one idea. One shared helper in `binary.ts` would do.
 - `tsconfig.json` covers only `src`, so `tests/` is never typechecked. A second

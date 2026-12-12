@@ -97,6 +97,8 @@ export interface PubModel {
   quill: QuillResult;
   escher: EscherResult;
   images: EscherImage[];
+  /** Damage found inside the compound file, such as a stream cut short. */
+  warnings: string[];
   version: string;
 }
 
@@ -104,6 +106,11 @@ export function parsePubModel(bytes: Uint8Array): PubModel {
   const cfb = readCfb(bytes);
   const contentsBytes = cfb.get("Contents");
   if (!contentsBytes || contentsBytes.length < 0x20) {
+    // A cut stream still exists: say it is damaged instead of saying it is absent.
+    const cut = cfb.warnings.find((warning) => /^stream "contents"/i.test(warning));
+    if (cut) {
+      throw new PubImportError(`This Publisher file is damaged and cannot be opened. ${cut}`);
+    }
     throw new PubImportError(
       "This doesn't look like a Publisher file: the compound document has no Contents stream.",
     );
@@ -123,7 +130,7 @@ export function parsePubModel(bytes: Uint8Array): PubModel {
   const escher = escherBytes ? parseEscherStm(escherBytes) : { shapes: new Map(), topLevel: [], delayIndices: [] };
   const images = delayBytes ? parseEscherDelayStm(delayBytes) : [];
 
-  return { contents, quill, escher, images, version };
+  return { contents, quill, escher, images, warnings: cfb.warnings, version };
 }
 
 function findByName(streams: { name: string; data: Uint8Array }[], pattern: RegExp): Uint8Array | null {
@@ -440,7 +447,8 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     }
   }
 
-  const warnings: string[] = [];
+  // Container damage comes first: it explains anything odd that follows.
+  const warnings: string[] = [...model.warnings];
   if (!textBoxes && !imageCount && !shapeCount) {
     warnings.push(
       "No drawable objects were found. The file may use only unsupported features, or be damaged.",
