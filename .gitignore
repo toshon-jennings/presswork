@@ -4,7 +4,10 @@ tsconfig.tsbuildinfo
 .freebuff/
 .DS_Store
 *.local
-fixtures/
+# Fixture files stay local; the brief does not. A negated file inside an
+# excluded folder is ignored by git, so the folder itself is not excluded.
+fixtures/*
 
 # The global ignore file has HANDOFF.md; the step note must be tracked.
 !docs/handoff.md
+!fixtures/README.md

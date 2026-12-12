@@ -8,8 +8,8 @@ then open the files the current step names. Old conversations are not needed.
 | | |
 | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0, clean start |
-| Next | Phase 1, corpus brief |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief) |
+| Next | Phase 2a, the page-by-page diff harness |
 
 ## Rules for one step
 
@@ -20,30 +20,33 @@ then open the files the current step names. Old conversations are not needed.
 5. Update the step status in `ROADMAP.md` and rewrite this note. Then stop and
    clear context.
 
-## Last step: 0, clean start
+## Last step: 1, corpus brief
 
-- Committed the master-page merge in `src/format/pub/index.ts` with its README
-  row, and the roadmap status that goes with it.
-- Added `LICENSE` (MIT), `fixtures/` to `.gitignore`, `bun run test` with the
-  first test in `tests/themeBoot.test.ts`, a test step in
-  `.github/workflows/deploy.yml`, and this note.
-- Fixed the stale `~/projects/presswork` path in the roadmap's picking-up list.
+- `fixtures/README.md` holds the list of files to collect, the table to fill in
+  per pair, and a message that can be sent unchanged.
+- `fixtures/` is ignored except that note, so real documents stay local.
+- `ROADMAP.md` step 1 now has a status line.
 
-## Next step: 1, corpus brief
+## Next step: 2a, the page-by-page diff harness
 
-Write the two files that ask for the files, then send the ask.
+Goal: make "looks close" measurable.
 
-- Read: `ROADMAP.md`, section "The corpus brief for step 1".
-- Write: `fixtures/README.md`, which describes what each fixture must exercise
-  and what to record with it, and one short message the coworker can receive
-  unchanged.
-- Do not change importer code in this step.
-- Done when: both files are committed. The ask then survives a context clear.
+- Read: `ROADMAP.md` step 2, then `src/format/pub/index.ts` entry points and
+  `src/export/png.ts` for how a page becomes pixels.
+- Build: `scripts/diff.ts`. It imports a `.pub` file, renders each page to PNG,
+  rasterises the reference PDF with `pdftoppm`, and writes a contact sheet plus a
+  per-page difference score. Keep it dev-only; it is not part of the app bundle.
+- Testing without fixtures: make a pair from one Publisher file by hand, or run
+  the harness against a PDF that the app itself exported, which proves the
+  plumbing but says nothing about fidelity. Label that run as such.
+- Needs: `pdftoppm` from poppler on the machine that runs it. Check for it and
+  print a clear message when it is missing.
+- Done when: one command prints a contact sheet path and a score per page.
 
 ## Still open
 
-- No fixture files yet. Until they arrive, every result that needs ground truth
-  must say "unverified against Publisher PDFs".
+- No fixture files yet, and the request message has not been sent. The user must
+  send it from `fixtures/README.md`.
 - The only test is the theme boot check. Phase 2b adds the parser tests.
-- The interface has a few text greys that share one token, so a few light-mode
-  labels are one shade off. Not urgent.
+- A few interface text greys share one token, so some light-mode labels are one
+  shade off. Not urgent.

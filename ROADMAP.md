@@ -107,6 +107,8 @@ Effort is rough: **S** = hours, **M** = 1–3 days, **L** = 1–2 weeks for one 
 
 **Done when:** at least three files with matching PDFs can be opened repeatably, including one multi-page document with master pages.
 
+**Status:** the brief and the request message are in [`fixtures/README.md`](fixtures/README.md) (12 December 2026). No files yet, so every fidelity result stays marked "unverified against Publisher PDFs" while the structural work goes ahead on the Apache POI samples.
+
 ### 2. Page-by-page visual diff harness — M
 
 **Why:** makes "looks close" measurable and turns every later fix into a regression test.
