@@ -8,8 +8,8 @@ then open the files the current step names. Old conversations are not needed.
 | | | 
 | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests) |
-| Next | Step 7, text fit instead of clipping |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit) |
+| Next | Step 10, toughen the parser for real-world files |
 
 ## Rules for one step
 
@@ -57,28 +57,76 @@ then open the files the current step names. Old conversations are not needed.
   unchanged at 3.16 / 2.75 / 2.63 / 2.26 / 0.00 / 0.00% with 9 placeholders and
   19 issues.
 
-## Next step: 7, handle text fit instead of clipping
+## Last step: 7, shrink-to-fit instead of clipping
 
-Goal: stop losing text at the frame edge. Publisher's autofit shrinks text to
-fit its frame; Presswork clips it (`overflow: hidden`, and clipping in both
-exporters). The importer already reports every clipped frame, so the scale of
-the loss is known.
+- `fitText(paragraphs, obj, colW, columns, boxH)` in `src/format/textRender.ts`
+  lays the text out at 100%, and if it overflows the frame bisects the largest
+  scale between `MIN_FIT_SCALE` (50%) and 100% that fits. Fit means the whole
+  column height is at or under the box, with no tolerance: the old `+1` let the
+  last descender clip by a point. It returns the scale, the object with a scaled
+  base font size, the scaled paragraphs, the layout and a `clipped` flag, so
+  callers paint exactly what was measured. It never enlarges. Spacing, fixed
+  line heights, indents and tracking scale with the text; the frame, its padding
+  and its background do not. A frame that still overflows at 50% comes back at
+  50% so the caller can report it.
+- `src/export/pdf.ts` and `src/export/png.ts` call `fitText` and paint from the
+  result. The old clipping stays as a backstop for that 50% case.
+- `src/components/PageView.tsx` measures with the same function and applies the
+  scale through `scaleHtmlLengths` plus a scaled base font size, so the editor
+  wraps at the size that prints. It is memoised per object.
+- `src/format/pub/index.ts` now reports both outcomes from `fitText.clipped`,
+  with no second copy of the tolerance: "Text was shrunk to N% of its set size to
+  fit the frame." or, at the floor, "Text still needs X pt at 50%; the frame
+  holds Y pt, so the rest is clipped."
+- `layoutText` now falls back to a 1.35 line-height when a style has none. A
+  missing multiplier used to make every height NaN, which also broke the fit
+  search.
+- Checked: `bun test` 31 pass, including 6 `textFit` cases (kept at 100% when it
+  fits, shrunk until it fits, the chosen scale is the largest that fits, source
+  untouched, floor case, spacing in proportion). Build clean. Before: `--self`
+  diff 3.16 / 2.75 / 2.63 / 2.26 / 0.00 / 0.00%, 9 placeholders, 19 issues, 7 of
+  them clipped frames. After: 2.94 / 2.76 / 2.64 / 2.26 / 0.00 / 0.00%, 9
+  placeholders, 19 issues, 9 shrink notes and no clipped frames. Page 1 renders
+  the three headlines whole; the before render clipped them.
+- The editor screen was not opened by me. An auditor probed it in headless
+  Chrome and measured the same size as the canvas layout (6.07 px computed
+  against 6.07 expected), but nobody has looked at it.
+- Publisher's own autofit setting is not read from the file; every overflowing
+  frame is fitted. A user-made frame shrinks too, with no opt-out.
+- A line that is wider than its frame is still cut at the right edge, and the
+  report says nothing about it. Shrink-to-fit only works on height. Page 1's
+  "Our Excursion to the Zoo" subhead is cut in both the before and after
+  renders, so this change did not cause it and did not fix it.
 
-- Read: `src/format/textRender.ts` (the one layout path for screen, PNG and
-  PDF), `src/export/pdf.ts`, `src/export/png.ts`, and the overflow check in
-  `src/format/pub/index.ts`.
-- Build: shrink-to-fit in `layoutText`, honour Publisher's autofit mode where it
-  can be read from the file, and badge frames that still overflow.
-- Done when: no sample loses a line without a visible warning, and the
-  `--self` diff score does not get worse on the pages that already match.
-- Watch out: the newsletter has 7 frames that clip today, all with substituted
-  fonts. Shrinking text changes every page score, so record the numbers before
-  and after.
+## Next step: 10, toughen the parser for real-world files
+
+Goal: a large or damaged file either imports with warnings or fails with one
+clear sentence, and never freezes the tab.
+
+- Read: `src/format/pub/index.ts` (the per-object loop and the 1,500-object
+  cap), `src/format/cfb.ts`, `src/format/pub/binary.ts`, and `src/App.tsx` for
+  the import path.
+- Build: parse in a Web Worker with progress and a timeout; wrap per-object
+  conversion so one bad record cannot abort a page; replace the silent object
+  cap with a reported one; add a guard that stops a runaway chain.
+- Done when: a cut file fails with a named stream (the readers already do this),
+  a large file reports its cap, and the UI stays responsive.
+- Watch out: the readers throw `StreamFormatError` for cut records. The worker
+  must turn that into one readable message, not a minified stack.
 
 ## Small follow-ups worth folding into the next step
 
 - The three truncation checks (`assertChunkFits`, the Quill reference check and
   `assertRecordFits`) repeat one idea. One shared helper in `binary.ts` would do.
+- Horizontal overflow is not fitted and not reported. A line wider than its
+  frame is cut at the right edge; page 1's subhead shows it. Find out why
+  wrapping did not break that line before adding a report line.
+- While a frame is being edited, `EditableText` keeps the HTML it captured at
+  mount, so an inline heading size stays at the old value until blur even when
+  the base size shrinks. The text can clip mid-edit and jump on blur.
+- Nothing in `scripts/diffPage.ts` asserts that every text frame fits after
+  import. The unit tests use a proportional stand-in for canvas measuring, so
+  they cannot catch a one-pixel clip. Add the assertion there.
 - `tsconfig.json` covers only `src`, so `tests/` is never typechecked. A second
   tsconfig for tests would catch a bad cast.
 

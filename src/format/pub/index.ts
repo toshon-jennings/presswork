@@ -15,7 +15,7 @@ import { bytesToBase64, readCfb, u32 } from "../cfb";
 import { createDoc, createPage, imageObject, shapeObject, solid, stroke, textObject } from "../../model/doc";
 import type { Doc, TextObject } from "../../model/types";
 import { escapeHtml, parseRichText } from "../../model/html";
-import { layoutText, metricsContext, objectTextMetrics, setCanvasLetterSpacing } from "../textRender";
+import { fitText, metricsContext, objectTextMetrics, setCanvasLetterSpacing } from "../textRender";
 import {
   DEFAULT_SHADOW,
   DEFAULT_TEXT_STYLE,
@@ -368,12 +368,14 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
           fonts,
         });
         page.objects.push(text);
-        const overflow = textOverflow(text);
-        if (overflow) {
+        const fit = textFit(text);
+        if (fit && (fit.scale < 0.98 || fit.clipped)) {
           issues.push({
             page: pageNo,
             where: frameLocation(x, y, w, h),
-            detail: `Text needs ${Math.ceil(overflow.needed)} pt of height; the frame holds ${Math.floor(overflow.available)} pt, so the rest is clipped.`,
+            detail: fit.clipped
+              ? `Text still needs ${Math.ceil(fit.needed)} pt at ${Math.round(fit.scale * 100)}% of its set size; the frame holds ${Math.floor(fit.available)} pt, so the rest is clipped.`
+              : `Text was shrunk to ${Math.round(fit.scale * 100)}% of its set size to fit the frame.`,
           });
         }
         continue;
@@ -840,17 +842,23 @@ function frameLocation(x: number, y: number, w: number, h: number): string {
 }
 
 /**
- * Lays the imported text out with the same engine as the editor and both
- * exporters. A frame that needs more height than it has will clip on screen
- * and in print, so record it instead of losing the last lines silently.
+ * Measures the frame with the same engine as the editor and both exporters,
+ * including shrink-to-fit. A frame that still overflows at the smallest size
+ * loses lines on screen and in print, so record both cases instead of letting
+ * the change pass unmentioned.
  */
-function textOverflow(obj: TextObject): { needed: number; available: number } | null {
+function textFit(obj: TextObject): { scale: number; needed: number; available: number; clipped: boolean } | null {
   if (typeof document === "undefined") return null;
   const paragraphs = parseRichText(obj.html, obj.style.align);
   const metrics = objectTextMetrics(obj);
-  const layout = layoutText(paragraphs, obj, metrics.colW, metrics.columns);
-  if (layout.maxColumnHeight <= metrics.boxH + 1) return null;
-  return { needed: layout.maxColumnHeight, available: metrics.boxH };
+  const fitted = fitText(paragraphs, obj, metrics.colW, metrics.columns, metrics.boxH);
+  if (!fitted.clipped && fitted.scale === 1) return null;
+  return {
+    scale: fitted.scale,
+    needed: fitted.layout.maxColumnHeight,
+    available: metrics.boxH,
+    clipped: fitted.clipped,
+  };
 }
 
 const FONT_PROBE_TEXT = "mmmmmmmmmmlliWwQ";

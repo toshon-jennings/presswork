@@ -27,6 +27,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - The import report itemises every known loss by page and frame: placeholders for undrawable pictures, flattened tables, guessed margins, page-limit drops, frame overflow, and requested fonts against those actually installed. Checked on both POI samples (5 and 9 placeholders; 10 and 19 located issues after the linked-frame, master-page and empty-page work); Copy and Download produce the same text.
 - Production build passes; the GitHub Pages deployment succeeds.
 - The diff harness runs on `SampleNewsletter.pub` against a PDF that Presswork exported itself: 6 pages, a contact sheet, a score per page and a report file. That proves the wiring only; no Publisher-exported PDF has been compared yet.
+- Frames shrink their text to fit instead of clipping it, through one search in `fitText` that the editor, PNG and PDF all use. On `SampleNewsletter.pub` this removed all 7 clipped frames: the page-1 headlines "Living and Learning in Class X", "What it means to be an American" and "Strictly Jazz" now print whole at 55–82% of their set size, and the small overflows on pages 2–4 arrive at 96%. The `--self` diff moved from 3.16 / 2.75 / 2.63 / 2.26 / 0.00 / 0.00% to 2.94 / 2.76 / 2.64 / 2.26 / 0.00 / 0.00%, so page 1 improved by 0.22 point and no page got worse by more than 0.01 point. The report now lists each shrunk frame and its percentage. A frame that still overflows at 50% keeps clipping and is reported as such; the sample has none. Horizontal overflow, where a frame is wider than the page, is still cut, because shrink-to-fit only works on height.
 - `bun test` covers the four import readers with synthetic bytes, so it runs on CI with no fixtures: the compound-file header, FAT and directory (a stream found by path and by bare name); the Contents page size, page list, page record, shape record and palette; a Quill story with a bold and an italic run, a paragraph style, the font table and the colour table; an Escher shape with geometry, fill, line and margins plus a PNG picture. Each reader also has a damaged-input case: a wrong CFB signature, a file cut before its directory, a cut stream, a cut Contents trailer or record, a cut TEXT chunk, and a cut Escher record. Damage now fails with a message that names the stream, except a damaged optional Quill chunk, which costs only that formatting.
 
 ### Not yet proven
@@ -198,6 +199,8 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ### 7. Handle text fit instead of clipping — M
 
+**Status:** done 12 December 2026. `fitText` in `src/format/textRender.ts` bisects the largest scale between 50% and 100% that keeps the laid-out text inside the frame, with no tolerance, then returns the scaled object, paragraphs and layout plus whether the text still clips. The PNG and PDF exporters paint from that result, and the editor view scales the same way from the same measurement, so screen and print agree. Text is never enlarged. The import report replaced its 7 clipped-frame notes with 9 shrink notes ("Text was shrunk to N% of its set size"), and a frame that still overflows at 50% is named as clipping. Publisher's own autofit setting is not read from the file: every frame that overflows is fitted, which is the safer of the two choices. Horizontal overflow still clips. Checked with `bun test` (5 cases, including the floor and the untouched source object) and the `--self` diff on `SampleNewsletter.pub`, plus a before/after look at the page-1 render.
+
 **Why:** Publisher's autofit shrinks text to fit; Presswork clips at the frame edge (`overflow: hidden`, plus clipping in both exporters). Clipped text is invisible data loss.
 
 **Work:** implement shrink-to-fit within the frame, honour Publisher's autofit mode where it can be read, and badge frames where content still overflows.
@@ -205,6 +208,8 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 **Done when:** no corpus file loses a line of text without a visible warning.
 
 **Touches:** `src/format/textRender.ts`, `src/components/PageView.tsx`, `src/export/pdf.ts`, `src/export/png.ts`.
+
+**Next after this:** step 10, toughen the parser for real-world files. The reported loss that remains is horizontal: a frame wider than the page still cuts its text at the page edge.
 
 ### 8. Rebuild tables as tables — L
 

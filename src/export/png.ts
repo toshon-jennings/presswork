@@ -2,8 +2,8 @@ import { parseRichText, type TextRun } from "../model/html";
 import type { Doc, FillStyle, Page, ShapeObject, TextObject } from "../model/types";
 import { hexToRgba } from "../model/render";
 import {
+  fitText,
   justifyExtra,
-  layoutText,
   lineBaseline,
   lineStartX,
   measureRun,
@@ -173,9 +173,11 @@ function drawJustifiedRun(
 function drawTextBlock(ctx: CanvasRenderingContext2D, obj: TextObject): void {
   const s = obj.style;
   const padding = s.padding;
-  const { columns, gap, colW } = objectTextMetrics(obj);
-  const paragraphs = parseRichText(obj.html, s.align);
-  const layout = layoutText(paragraphs, obj, colW, columns);
+  const { columns, gap, colW, boxH } = objectTextMetrics(obj);
+  // Shrink to fit first, the same way the PDF export does.
+  const fitted = fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH);
+  const textObj = fitted.obj;
+  const layout = fitted.layout;
 
   let startY = obj.y + padding;
   if (s.valign === "middle") startY += Math.max(0, (obj.h - padding * 2 - layout.maxColumnHeight) / 2);
@@ -203,15 +205,15 @@ function drawTextBlock(ctx: CanvasRenderingContext2D, obj: TextObject): void {
 
     for (const placed of entry.line.runs) {
       const run = placed.run;
-      const size = runSize(run, obj);
-      ctx.font = runFont(run, size, obj);
-      setCanvasLetterSpacing(ctx, runLetterSpacing(run, obj));
+      const size = runSize(run, textObj);
+      ctx.font = runFont(run, size, textObj);
+      setCanvasLetterSpacing(ctx, runLetterSpacing(run, textObj));
       ctx.fillStyle = run.color ?? s.color;
       const isLast = placed === entry.line.runs[entry.line.runs.length - 1];
       const text = isLast ? placed.text.replace(/\s+$/, "") : placed.text;
       const runStart = x;
       if (text) {
-        if (extra > 0) x = drawJustifiedRun(ctx, text, x, baseline, extra, obj, run);
+        if (extra > 0) x = drawJustifiedRun(ctx, text, x, baseline, extra, textObj, run);
         else {
           ctx.fillText(text, x, baseline);
           x += placed.width;

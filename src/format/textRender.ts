@@ -126,7 +126,9 @@ export function layoutText(
     const wrapped: PlacedLine[] = para.runs.length
       ? wrapRuns(para.runs, available, measure, firstWidth)
       : [{ runs: [], width: 0, hard: true }];
-    const factor = para.lineHeight ?? obj.style.lineHeight;
+    // A missing multiplier would make every height NaN and break both the
+    // overflow report and the fit search, so fall back to the editor's default.
+    const factor = para.lineHeight ?? obj.style.lineHeight ?? 1.35;
     wrapped.forEach((line, index) => {
       const size = line.runs.length
         ? Math.max(obj.style.fontSize, ...line.runs.map((r) => r.run.size ?? obj.style.fontSize))
@@ -219,6 +221,93 @@ export function lineStartX(entry: LaidLine, colX: number): number {
 export function justifyExtra(entry: LaidLine): number {
   if (!entry.justify || entry.spaces <= 0) return 0;
   return Math.max(0, (entry.width - entry.line.width) / entry.spaces);
+}
+
+/**
+ * Smallest share of the set size that shrink-to-fit will use. Below this the
+ * text is unreadable, so the frame keeps clipping and the report says so.
+ */
+export const MIN_FIT_SCALE = 0.5;
+
+export interface FittedText {
+  /** 1 when the text already fits; smaller when it was shrunk to fit. */
+  scale: number;
+  /** The same object with its base font size scaled, ready to paint. */
+  obj: TextObject;
+  paragraphs: TextParagraph[];
+  layout: TextLayout;
+  /** True when even `MIN_FIT_SCALE` overflows, so the frame still clips. */
+  clipped: boolean;
+}
+
+/** Scales every length that decides the line boxes, but never the frame. */
+function scaledText(
+  paragraphs: TextParagraph[],
+  obj: TextObject,
+  scale: number,
+): { obj: TextObject; paragraphs: TextParagraph[] } {
+  if (scale === 1) return { obj, paragraphs };
+  const scaledObj: TextObject = { ...obj, style: { ...obj.style, fontSize: obj.style.fontSize * scale } };
+  const scaled = paragraphs.map((para) => ({
+    ...para,
+    runs: para.runs.map((run) => ({
+      ...run,
+      size: (run.size ?? obj.style.fontSize) * scale,
+      letterSpacing: run.letterSpacing == null ? run.letterSpacing : run.letterSpacing * scale,
+    })),
+    lineHeightPt: para.lineHeightPt ? para.lineHeightPt * scale : para.lineHeightPt,
+    spaceBefore: para.spaceBefore * scale,
+    spaceAfter: para.spaceAfter * scale,
+    firstLineIndent: para.firstLineIndent * scale,
+    leftIndent: para.leftIndent * scale,
+    rightIndent: para.rightIndent * scale,
+  }));
+  return { obj: scaledObj, paragraphs: scaled };
+}
+
+/**
+ * Shrinks the text until it fits the frame, the way Publisher's autofit does,
+ * and lays it out at that size. It never grows text: a frame with room to spare
+ * keeps its set size. A frame that still overflows at `MIN_FIT_SCALE` comes
+ * back at that scale so the caller can report the clipped lines.
+ */
+export function fitText(
+  paragraphs: TextParagraph[],
+  obj: TextObject,
+  colW: number,
+  columns: number,
+  boxH: number,
+  minScale = MIN_FIT_SCALE,
+): FittedText {
+  const at = (scale: number): FittedText => {
+    const scaled = scaledText(paragraphs, obj, scale);
+    const layout = layoutText(scaled.paragraphs, scaled.obj, colW, columns);
+    // No tolerance: a fitted frame holds every line box and its descender.
+    const clipped = layout.maxColumnHeight > boxH;
+    return { scale, obj: scaled.obj, paragraphs: scaled.paragraphs, layout, clipped };
+  };
+
+  const fits = (fitted: FittedText) => !fitted.clipped;
+  const whole = at(1);
+  if (fits(whole)) return whole;
+  const floor = at(minScale);
+  if (!fits(floor)) return floor;
+
+  // Twelve steps of bisection land within 0.02% of the largest fitting size.
+  let low = minScale;
+  let high = 1;
+  let best = floor;
+  for (let i = 0; i < 12; i++) {
+    const middle = (low + high) / 2;
+    const candidate = at(middle);
+    if (fits(candidate)) {
+      best = candidate;
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return best;
 }
 
 export function objectTextMetrics(obj: TextObject): {

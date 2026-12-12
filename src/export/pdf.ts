@@ -2,8 +2,8 @@ import { jsPDF } from "jspdf";
 import { parseRichText, type TextRun } from "../model/html";
 import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TextObject } from "../model/types";
 import {
+  fitText,
   justifyExtra,
-  layoutText,
   lineBaseline,
   lineStartX,
   measureRun,
@@ -273,9 +273,11 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
   }
   const s = obj.style;
   const padding = s.padding;
-  const { columns, gap, colW } = objectTextMetrics(obj);
-  const paragraphs = parseRichText(obj.html, s.align);
-  const layout = layoutText(paragraphs, obj, colW, columns);
+  const { columns, gap, colW, boxH } = objectTextMetrics(obj);
+  // Shrink to fit first: the frame clips, so unreduced text loses its last lines.
+  const fitted = fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH);
+  const textObj = fitted.obj;
+  const layout = fitted.layout;
 
   drawTextBackground(doc, obj);
 
@@ -318,11 +320,11 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
 
     for (const placed of entry.line.runs) {
       const run = placed.run;
-      const size = runSize(run, obj);
+      const size = runSize(run, textObj);
       doc.setFont(fontFor(run.family ?? s.fontFamily), fontStyle(run, s));
       doc.setFontSize(size);
       try {
-        doc.setCharSpace(runLetterSpacing(run, obj));
+        doc.setCharSpace(runLetterSpacing(run, textObj));
       } catch {
         // older jsPDF
       }
@@ -333,7 +335,7 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
       const runStart = x;
       if (text) {
         if (extra > 0) {
-          x = drawJustifiedRun(doc, ctx, text, x, baseline, extra, run, obj, rad, cx, cy, obj.rotation);
+          x = drawJustifiedRun(doc, ctx, text, x, baseline, extra, run, textObj, rad, cx, cy, obj.rotation);
         } else {
           drawRotatedText(doc, text, x, baseline, rad, cx, cy, obj.rotation);
           x += placed.width;

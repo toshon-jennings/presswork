@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { Doc, Page, SceneObject, TextObject } from "../model/types";
 import { fontStack } from "../model/types";
-import { htmlForDisplay } from "../model/html";
+import { htmlForDisplay, parseRichText, scaleHtmlLengths } from "../model/html";
+import { fitText, objectTextMetrics } from "../format/textRender";
 import { boxShadowCss, clipPathForShape, fillCss, shadowCss, shapeRadius, strokeCss } from "../model/render";
 import { clearSavedSelection, rememberSelection } from "../lib/textSelection";
 
@@ -195,17 +196,23 @@ interface TextViewProps {
 
 function TextView({ obj, style, editing, interactive, onTextChange, onTextFocus, onTextBlur, onDoubleClick, onPointerDown }: TextViewProps) {
   const s = obj.style;
+  // The exports shrink text until it fits the frame. Measure the same way here
+  // so the screen shows the size that prints instead of a clipped overflow.
+  const fitScale = useMemo(() => {
+    const { colW, columns, boxH } = objectTextMetrics(obj);
+    return fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH).scale;
+  }, [obj, s.align, s.columns, s.columnGap, s.fontSize, s.lineHeight, s.padding]);
   // Inline pt sizes come from Publisher and older templates; the canvas is
   // painted 1 unit = 1 CSS px, so normalise pt to px for display only.
-  const displayHtml = htmlForDisplay(obj.html);
+  const displayHtml = fitScale === 1 ? htmlForDisplay(obj.html) : scaleHtmlLengths(htmlForDisplay(obj.html), fitScale);
   const textStyle: React.CSSProperties = {
     width: "100%",
     fontFamily: fontStack(s.fontFamily),
-    fontSize: s.fontSize,
+    fontSize: s.fontSize * fitScale,
     lineHeight: s.lineHeight,
     color: s.color,
     textAlign: s.align,
-    letterSpacing: s.letterSpacing ? `${s.letterSpacing}px` : undefined,
+    letterSpacing: s.letterSpacing ? `${s.letterSpacing * fitScale}px` : undefined,
     columnCount: s.columns > 1 ? s.columns : undefined,
     columnGap: s.columns > 1 ? s.columnGap : undefined,
   };
