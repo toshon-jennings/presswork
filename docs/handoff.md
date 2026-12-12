@@ -8,7 +8,7 @@ then open the files the current step names. Old conversations are not needed.
 | | | |
 | --- | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables), step 11 (bleed, page ranges, save in place, embedded fonts) |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables), step 11 (bleed, page ranges, save in place, embedded fonts), step 6's closest-family mapping (12 Dec) |
 | Next | Step 9, render TIFF/WMF/EMF pictures. Step 11 is finished; the three open ends it leaves are named under "What is left of the handoff path" below. |
 
 ## Rules for one step
@@ -227,13 +227,73 @@ PDF, and a `.presswork` reopens as the same file. Three ends remain, and none of
 them blocks the next step:
 
 - The PDF is RGB, not CMYK.
-- A family the app does not ship (Arial, Gill Sans MT, anything a Publisher file
-  names) still reaches the PDF as a base-14 face, because a browser cannot read
-  the bytes of an installed font. Loading a licensed font file so it can be
-  embedded is step 6's remaining half.
+- A family the app does not ship is drawn as the closest one it does and the
+  report says so (step 6, 12 Dec), but a font file the user loads themselves is
+  still not read or embedded. That is step 6's last part.
 - No real file-picker click has been made, so the permission prompt and a file
   replaced on disk are still untested. `tests/saveInPlace.test.ts` covers the
   rule with a stand-in picker.
+
+## Last part done: 6, closest-family mapping (12 Dec)
+
+A requested font the app does not ship is no longer drawn as a generic sans or
+serif in the editor, nor as Helvetica, Times or Courier in the PDF. It is drawn
+as the closest family the app does ship, and the import report says which.
+
+- **The rule.** `src/model/fonts.ts` reads the shape from the name, in this
+  order: mono to Space Mono, black or heavy to Archivo Black, display to Playfair
+  Display, sans to Inter, serif to Source Serif 4, and Inter when the name says
+  nothing. It is a rule of thumb, not a metric comparison of the two fonts.
+- **Screen.** `fontStack` in `src/model/types.ts` puts the requested family
+  first and the stand-in behind it, so an installed copy is still used as it is
+  and only a missing one becomes the stand-in.
+- **PDF.** `src/export/pdf.ts` embeds the stand-in and draws with it, so a
+  family with no file is no longer a base-14 face. Only a stand-in whose file
+  fails to arrive falls back that far.
+- **Report.** `PubFontInfo` now carries `used` and `shipped` as well as
+  `available`. The dialog heads the block "Fonts — requested vs used" and
+  writes "not installed — Inter used instead" or "not shipped — Inter in the
+  PDF", and the copied report says the same.
+- **Measured on `SampleNewsletter.pub`:** Elephant, Franklin Gothic Book,
+  Franklin Gothic Demi Cond, Franklin Gothic Medium Cond and Sylfaen → Inter;
+  Rockwell Condensed and Times New Roman → Source Serif 4. Page 1 embeds Inter
+  and Source Serif 4, three faces each, as CID TrueType (`pdffonts`: emb yes,
+  uni yes) where it used to draw Helvetica and Times, and I looked at the
+  render: every space is present. `bun run fitcheck` still exits 0 with the same
+  10 shrunk frames and the same PNG line counts; two settle at 75% and 93%
+  instead of 76% and 95%. `bun test` is 67 across 13 files, build clean.
+- **A fault fixed on the way:** whitespace in a run is always a pen move now,
+  not just a plain space, because Publisher leaves non-breaking spaces that
+  jsPDF gives no width and closes up. A probe page that had not loaded the
+  webfonts also showed why the gaps matter: canvas and embedded widths agree
+  only when the fonts are loaded, which the real app does before it exports.
+- **A face is embedded only when the screen painted with it.** The PDF puts
+  each word at the x the editor's own canvas measurement gave it, so a shipped
+  face that the screen never drew (a blocked, slow or offline webfont fetch)
+  would be placed at positions measured for a different font, and two words can
+  overlap. `faceOnScreen` in `src/format/screenFonts.ts` answers two questions,
+  because either alone can lie: `document.fonts` has a loaded face for that
+  weight and slant (a family installed on the machine paints from the installed
+  copy, not from `public/fonts`), and the family changes the canvas width
+  against every generic fallback (`document.fonts.check` calls an unknown
+  family available, so the width is measured). The order matters and is the
+  fault the check found in itself: asking the canvas first measures the
+  fallback, because the face is only fetched when it is asked for. With no
+  document, nothing was painted, so nothing is proven. `embedFonts` takes the
+  check as its fourth argument and skips a face that fails it; `exportPdf`
+  passes nothing, so the real check runs. A run left without an embedded face is
+  drawn with base-14 and advanced by `drawnWidth` (jsPDF's own width plus
+  character spacing) instead of the layout's, so a word cannot run into the word
+  after it; an embedded run still advances by the layout's width.
+- **Checked 12 December 2026** in headless Chrome, with the app's own stylesheet
+  on the page: all 12 shipped faces answer true, and a page without the
+  stylesheet answers false for every one. That second page exported a 3.9 kB PDF
+  with no embedded font, where the same page with the stylesheet exported
+  114 kB with three Inter CID TrueType faces. Both rendered, with every space
+  and no word over another: the justified line's words end where the next
+  begins.
+- **Still open:** step 6's last part, loading a licensed font file through
+  `FontFace` and embedding it, so a font nobody ships can travel with the file.
 
 ## Next step: 9, render TIFF/WMF/EMF pictures
 

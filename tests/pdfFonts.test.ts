@@ -14,7 +14,10 @@ import {
   embedFonts,
   resolveFace,
   type FontFileLoader,
+  type ScreenFaceLookup,
 } from "../src/export/pdfFonts";
+import { faceOnScreen, familyOnScreen } from "../src/format/screenFonts";
+import { closestFamily } from "../src/model/fonts";
 
 /** Reads a shipped font the way the browser would, from public/fonts. */
 const fromRepo: FontFileLoader = async (file) => {
@@ -25,6 +28,12 @@ const fromRepo: FontFileLoader = async (file) => {
 
 const nullLoader: FontFileLoader = async () => null;
 
+/** Stands in for a screen that painted every face, as the real app does. */
+const screenAll: ScreenFaceLookup = () => true;
+
+/** Stands in for a screen that painted nothing, as with a failed webfont. */
+const screenNone: ScreenFaceLookup = () => false;
+
 function pdfBytes(pdf: jsPDF): string {
   return new TextDecoder("latin1").decode(new Uint8Array(pdf.output("arraybuffer") as ArrayBuffer));
 }
@@ -33,7 +42,7 @@ describe("PDF fonts", () => {
   test("the app's families are embedded, not substituted", async () => {
     clearFontCache();
     const pdf = new jsPDF({ unit: "pt", format: [595, 842] });
-    const embedded = await embedFonts(pdf, ["Inter", "Playfair Display"], fromRepo);
+    const embedded = await embedFonts(pdf, ["Inter", "Playfair Display"], fromRepo, screenAll);
 
     expect([...embedded.keys()].sort()).toEqual(["Inter", "Playfair Display"]);
     expect([...(embedded.get("Inter") ?? [])].sort()).toEqual(["bold", "italic", "normal"]);
@@ -55,10 +64,30 @@ describe("PDF fonts", () => {
     expect(bytes).toContain("/FontFile2");
   });
 
+  test("a family the app does not ship is embedded as the closest family it does", async () => {
+    clearFontCache();
+    const pdf = new jsPDF({ unit: "pt", format: [595, 842] });
+    // "Gill Sans MT" has no file here, so the import report says Inter is used.
+    const embedded = await embedFonts(pdf, [closestFamily("Gill Sans MT")], fromRepo, screenAll);
+
+    expect([...embedded.keys()]).toEqual(["Inter"]);
+    const face = resolveFace(embedded, closestFamily("Gill Sans MT"), "bold");
+    expect(face).toEqual({ name: "Inter", style: "bold" });
+    pdf.setFont(face!.name, face!.style);
+    pdf.text("Gill Sans MT", 72, 120);
+    // The stand-in travels in the file, so the text is not Helvetica at all.
+    expect(pdfBytes(pdf)).toContain("/FontName /Inter");
+  });
+
   test("a family with no shipped file is left to the base-14 faces", async () => {
     clearFontCache();
     const pdf = new jsPDF({ unit: "pt", format: [595, 842] });
-    const embedded = await embedFonts(pdf, ["Arial", "Gill Sans MT", "Times New Roman"], fromRepo);
+    const embedded = await embedFonts(
+      pdf,
+      ["Arial", "Gill Sans MT", "Times New Roman"],
+      fromRepo,
+      screenAll,
+    );
 
     expect(embedded.size).toBe(0);
     expect(resolveFace(embedded, "Arial", "normal")).toBeNull();
@@ -70,12 +99,15 @@ describe("PDF fonts", () => {
   test("a file that will not read costs that face, not the export", async () => {
     clearFontCache();
     const pdf = new jsPDF({ unit: "pt", format: [595, 842] });
-    const embedded = await embedFonts(pdf, ["Space Mono"], nullLoader);
+    const embedded = await embedFonts(pdf, ["Space Mono"], nullLoader, screenAll);
     expect(embedded.size).toBe(0);
 
     clearFontCache();
-    const partial = await embedFonts(pdf, ["Space Mono"], async (file) =>
-      file === "SpaceMono-Bold.ttf" ? fromRepo(file) : null,
+    const partial = await embedFonts(
+      pdf,
+      ["Space Mono"],
+      async (file) => (file === "SpaceMono-Bold.ttf" ? fromRepo(file) : null),
+      screenAll,
     );
     // Only the bold file was available, so bold text keeps the family and a
     // normal run falls back to a base-14 face rather than print bold text.
@@ -96,6 +128,55 @@ describe("PDF fonts", () => {
       style: "normal",
     });
     expect(resolveFace(new Map(), "Inter", "normal")).toBeNull();
+  });
+
+  test("a face the screen did not paint is not embedded", async () => {
+    clearFontCache();
+    const pdf = new jsPDF({ unit: "pt", format: [595, 842] });
+    // The webfont stylesheet failed for the bold weight only.
+    const asked: Array<[string, string]> = [];
+    const lookup: ScreenFaceLookup = (family, style) => {
+      asked.push([family, style]);
+      return !(family === "Inter" && style === "bold");
+    };
+    const embedded = await embedFonts(pdf, ["Inter"], fromRepo, lookup);
+
+    expect([...(embedded.get("Inter") ?? [])].sort()).toEqual(["italic", "normal"]);
+    // The bold file is never carried, so bold text keeps the family on the face
+    // it does have rather than drawing a file the screen never measured with.
+    expect(resolveFace(embedded, "Inter", "bold")).toEqual({ name: "Inter", style: "normal" });
+    expect(asked).toContainEqual(["Inter", "bold"]);
+
+    // A family with no painted face at all drops to base-14, as it must.
+    const none = await embedFonts(new jsPDF({ unit: "pt", format: [595, 842] }), ["Inter"], fromRepo, screenNone);
+    expect(resolveFace(none, "Inter", "bold")).toBeNull();
+  });
+
+  test("a screen that painted nothing embeds nothing", async () => {
+    clearFontCache();
+    const pdf = new jsPDF({ unit: "pt", format: [595, 842] });
+    const embedded = await embedFonts(pdf, ["Inter", "Source Serif 4"], fromRepo, screenNone);
+
+    expect(embedded.size).toBe(0);
+    expect(resolveFace(embedded, "Source Serif 4", "normal")).toBeNull();
+    pdf.setFont("times", "normal");
+    pdf.text("No proof on screen", 72, 120);
+    expect(pdfBytes(pdf)).not.toContain("/FontFile2");
+  });
+
+  test("a lookup that throws costs the face, not the export", async () => {
+    clearFontCache();
+    const pdf = new jsPDF({ unit: "pt", format: [595, 842] });
+    const embedded = await embedFonts(pdf, ["Space Mono"], fromRepo, () => {
+      throw new Error("no font set");
+    });
+    expect(embedded.size).toBe(0);
+  });
+
+  test("with no document there is no screen to take the face from", async () => {
+    // `bun test` has no DOM: nothing was painted, so nothing is proven.
+    expect(familyOnScreen("Inter")).toBe(false);
+    expect(await faceOnScreen("Inter", "normal")).toBe(false);
   });
 
   test("every shipped file is there and is a TrueType font", async () => {

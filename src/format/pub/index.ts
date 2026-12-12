@@ -11,6 +11,7 @@
  * report for what was skipped.
  */
 
+import { closestFamily, shippedFamily } from "../../model/fonts";
 import { bytesToBase64, readCfb, u32 } from "../cfb";
 import {
   createDoc,
@@ -101,6 +102,11 @@ export interface PubPageReport {
 
 export interface PubFontInfo {
   name: string;
+  /** The family the app draws with, which is `name` when the app ships it. */
+  used: string;
+  /** True when the app ships `name` itself, so the screen and the PDF agree. */
+  shipped: boolean;
+  /** True when this machine has the requested family installed. */
   available: boolean;
 }
 
@@ -614,7 +620,12 @@ export function buildDocument(
   const fontList: PubFontInfo[] = [...fonts]
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b))
-    .map((name) => ({ name, available: isFontAvailable(name) }));
+    .map((name) => ({
+      name,
+      used: closestFamily(name),
+      shipped: shippedFamily(name) !== null,
+      available: isFontAvailable(name),
+    }));
 
   const report: PubImportReport = {
     fileName,

@@ -168,6 +168,8 @@ export const PAGE_PRESETS: PagePreset[] = [
   { id: "poster", label: "Poster 18 × 24 in", w: 1296, h: 1728, group: "Large format" },
 ];
 
+import { closestFamily } from "./fonts";
+
 export const FONT_CHOICES = [
   { name: "Inter", stack: "Inter, -apple-system, Segoe UI, sans-serif" },
   { name: "Arial", stack: "Arial, Helvetica, sans-serif" },
@@ -223,5 +225,12 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
 };
 
 export function fontStack(family: string): string {
-  return FONT_CHOICES.find((f) => f.name === family)?.stack ?? `'${family}', sans-serif`;
+  const choice = FONT_CHOICES.find((f) => f.name === family);
+  if (choice) return choice.stack;
+  // A family the app does not ship falls back to the closest one it does, not to
+  // a generic, so the screen and the PDF use the same letter shapes. The
+  // requested family still comes first: an installed copy is used as it is.
+  const stand = closestFamily(family);
+  const standStack = FONT_CHOICES.find((f) => f.name === stand)?.stack ?? `'${stand}', sans-serif`;
+  return `'${family}', ${standStack}`;
 }

@@ -2,6 +2,7 @@ import { jsPDF } from "jspdf";
 import { parseRichText, type TextRun } from "../model/html";
 import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TableObject, TextObject } from "../model/types";
 import { cellObjects, placedCells } from "../format/tableLayout";
+import { closestFamily } from "../model/fonts";
 import { embedFonts, resolveFace, type EmbeddedFonts } from "./pdfFonts";
 import {
   fitText,
@@ -222,10 +223,11 @@ function drawUnderline(
  * that, and so does an embedded font: jsPDF gives a custom face no width for the
  * space character, so a drawn space closes up in some viewers.
  *
- * Where a segment starts is the layout's decision: `measure` is the editor's own
- * measurement, so the PDF's words sit where the editor put them. jsPDF still
- * advances the pen inside a word by its own widths, which is the one place the
- * two can differ.
+ * Where a segment starts is the layout's decision, so the PDF's words sit where
+ * the editor put them. When `trusted` is true the face is the one the screen
+ * measured with, and the layout's own width is the advance. When it is false the
+ * face is a base-14 stand-in, and the advance is the width jsPDF will really
+ * draw, so a word can never run into the word after it.
  */
 function drawSegmentedRun(
   doc: jsPDF,
@@ -234,22 +236,36 @@ function drawSegmentedRun(
   baseline: number,
   extra: number,
   measure: (segment: string) => number,
+  tracking: number,
+  trusted: boolean,
   rad: number,
   cx: number,
   cy: number,
   rotation: number,
 ): number {
-  const segments = text.split(/( )/);
+  // Any whitespace is a pen move, not a drawn glyph: a plain space, and also
+  // the non-breaking ones Publisher leaves in a story, which jsPDF gives no
+  // width and would close up.
+  const segments = text.split(/(\s+)/);
   for (const segment of segments) {
     if (!segment) continue;
-    if (segment === " ") {
-      x += measure(" ") + extra;
+    if (/^\s+$/.test(segment)) {
+      x += measure(segment) + extra * segment.length;
       continue;
     }
     drawRotatedText(doc, segment, x, baseline, rad, cx, cy, rotation);
-    x += measure(segment);
+    x += trusted ? measure(segment) : drawnWidth(doc, segment, tracking);
   }
   return x;
+}
+
+/** The width jsPDF itself draws a segment at: its table plus character spacing. */
+function drawnWidth(doc: jsPDF, text: string, tracking: number): number {
+  try {
+    return doc.getTextWidth(text) + tracking * text.length;
+  } catch {
+    return text.length * 1;
+  }
 }
 
 function drawTextBackground(doc: jsPDF, obj: TextObject): void {
@@ -332,13 +348,16 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
     for (const placed of entry.line.runs) {
       const run = placed.run;
       const size = runSize(run, textObj);
-      // A family that travels with the export is drawn as itself; any other
-      // family still needs a base-14 stand-in.
+      // A family that travels with the export is drawn as itself; one the app
+      // does not ship is drawn as the closest family it does, which the import
+      // report names. Only a family whose file failed to arrive drops to
+      // base-14.
       const family = run.family ?? s.fontFamily;
+      const stand = closestFamily(family);
       const style = fontStyle(run, s);
-      const face = resolveFace(fonts, family, style);
+      const face = resolveFace(fonts, stand, style);
       if (face) doc.setFont(face.name, face.style);
-      else doc.setFont(fontFor(family), style);
+      else doc.setFont(fontFor(stand), style);
       doc.setFontSize(size);
       try {
         doc.setCharSpace(runLetterSpacing(run, textObj));
@@ -349,18 +368,19 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
       doc.setTextColor(color[0], color[1], color[2]);
       const isLast = placed === entry.line.runs[entry.line.runs.length - 1];
       const text = isLast ? placed.text.replace(/\s+$/, "") : placed.text;
+      const tracking = runLetterSpacing(run, textObj);
               const runStart = x;
       if (text) {
         // Justified text and every embedded face are drawn word by word so a
-        // space is a pen move. The widths are the layout's own, embedded face
-        // or not, so a line stays where the editor put it instead of drifting
-        // with jsPDF's reading of the font.
+        // space is a pen move. With an embedded face the widths are the
+        // layout's own, so a line stays where the editor put it; without one
+        // they are jsPDF's, so two words cannot overlap.
         if (extra > 0 || face) {
           const measure = (segment: string) => measureRun(ctx, segment, run, textObj);
-          x = drawSegmentedRun(doc, text, x, baseline, extra, measure, rad, cx, cy, obj.rotation);
+          x = drawSegmentedRun(doc, text, x, baseline, extra, measure, tracking, Boolean(face), rad, cx, cy, obj.rotation);
         } else {
           drawRotatedText(doc, text, x, baseline, rad, cx, cy, obj.rotation);
-          x += placed.width;
+          x += drawnWidth(doc, text, tracking);
         }
         if (run.underline || s.underline) {
           doc.setDrawColor(color[0], color[1], color[2]);
@@ -635,17 +655,23 @@ function familiesInDoc(doc: Doc): Set<string> {
   const addInline = (html: string) => {
     for (const match of html.matchAll(/font-family:\s*([^;"'>]+)/gi)) {
       const name = match[1].trim().replace(/^["']|["']$/g, "").split(",")[0].trim();
-      if (name) families.add(name);
+      if (!name) return;
+      families.add(name);
+      // The stand-in is embedded too: the run is drawn with it, not with the
+      // family the file asks for.
+      families.add(closestFamily(name));
     }
   };
   for (const page of doc.pages) {
     for (const obj of page.objects) {
       if (obj.kind === "text") {
         families.add(obj.style.fontFamily);
+        families.add(closestFamily(obj.style.fontFamily));
         addInline(obj.html);
       } else if (obj.kind === "table") {
         for (const cell of obj.cells) {
           families.add(cell.style.fontFamily);
+          families.add(closestFamily(cell.style.fontFamily));
           addInline(cell.html);
         }
       }

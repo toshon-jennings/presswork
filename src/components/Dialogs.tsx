@@ -341,6 +341,7 @@ export function ExportPdfDialog({
 export function ImportReportDialog({ report, onClose }: { report: PubImportReport; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const missingFonts = report.fonts.filter((font) => !font.available).length;
+  const substituted = report.fonts.filter((font) => font.used !== font.name).length;
   const documentIssues = report.issues.filter((issue) => issue.page === null);
 
   const copy = async () => {
@@ -395,18 +396,29 @@ export function ImportReportDialog({ report, onClose }: { report: PubImportRepor
 
       {report.fonts.length > 0 && (
         <div className="report-block">
-          <h4>Fonts — requested vs available</h4>
+          <h4>Fonts — requested vs used</h4>
           <ul className="font-list">
             {report.fonts.map((font) => (
-              <li key={font.name} className={font.available ? "available" : "missing"}>
+              <li key={font.name} className={font.shipped ? "available" : "missing"}>
                 <span className="font-name">{font.name}</span>
                 <span className="font-status">
-                  {font.available ? "available" : "not installed — sans-serif substituted"}
+                  {font.shipped
+                    ? "shipped with Presswork"
+                    : font.available
+                      ? `not shipped — ${font.used} in the PDF`
+                      : `not installed — ${font.used} used instead`}
                 </span>
               </li>
             ))}
           </ul>
-          {missingFonts > 0 && (
+          {substituted > 0 && (
+            <p className="report-hint">
+              {substituted} requested font{substituted === 1 ? " is" : "s are"} not shipped with Presswork, so the
+              closest family it does ship is used in the PDF, and on screen where the original is not installed. Line
+              breaks and spacing can differ from the original.
+            </p>
+          )}
+          {missingFonts > 0 && substituted === 0 && (
             <p className="report-hint">
               {missingFonts} requested font{missingFonts === 1 ? " is" : "s are"} missing, so line breaks and spacing
               will differ from the original. Install the fonts on this machine to match Publisher.
@@ -496,7 +508,13 @@ function importReportText(report: PubImportReport): string {
   if (report.fonts.length) {
     out.push("", "Fonts (requested vs available)");
     for (const font of report.fonts) {
-      out.push(`- ${font.name}: ${font.available ? "available" : "not installed — sans-serif substituted"}`);
+      out.push(
+        `- ${font.name}: ${
+          font.shipped
+            ? "shipped with Presswork"
+            : `${font.used} used instead${font.available ? " (the original is installed)" : ""}`
+        }`,
+      );
     }
   }
 

@@ -10,9 +10,17 @@
  *
  * The files live in `public/fonts`, are fetched once per tab, and are fetched
  * from the app's own origin, so an export works offline once the app is open.
+ *
+ * A face is embedded only when the screen painted with it (`faceOnScreen`). The
+ * PDF puts each word at the x the editor's own measurement gave it, so a face
+ * the screen never loaded would be drawn at positions measured for a different
+ * font, and two words can overlap. With no such proof the run goes to base-14
+ * instead, whose advances jsPDF knows.
  */
 
-export type EmbeddedStyle = "normal" | "bold" | "italic" | "bolditalic";
+import { faceOnScreen, type FaceStyle } from "../format/screenFonts";
+
+export type EmbeddedStyle = FaceStyle;
 
 export interface PdfFontFile {
   /** The family name a document uses, such as "Source Serif 4". */
@@ -44,6 +52,9 @@ export type EmbeddedFonts = Map<string, Set<EmbeddedStyle>>;
 
 /** Returns the bytes of one file, or null when it cannot be read. */
 export type FontFileLoader = (file: string) => Promise<Uint8Array | null>;
+
+/** Decides whether the screen painted a face, so its file may be embedded. */
+export type ScreenFaceLookup = (family: string, style: EmbeddedStyle) => Promise<boolean> | boolean;
 
 /** The part of jsPDF this module needs, so a test can pass a plain object. */
 export interface FontTarget {
@@ -89,18 +100,29 @@ export function clearFontCache(): void {
 
 /**
  * Adds every face of `families` that ships with the app to the PDF and returns
- * which styles each family can now draw. A family outside the shipped set, or a
- * file that will not read, is left out: the caller then uses a base-14 face.
+ * which styles each family can now draw. A family outside the shipped set, a
+ * file that will not read, and a face the screen did not paint are left out:
+ * the caller then uses a base-14 face, whose widths jsPDF knows.
  */
 export async function embedFonts(
   pdf: FontTarget,
   families: Iterable<string>,
   load: FontFileLoader = fromAppFiles,
+  onScreen: ScreenFaceLookup = faceOnScreen,
 ): Promise<EmbeddedFonts> {
   const wanted = new Set(families);
   const embedded: EmbeddedFonts = new Map();
   for (const face of PDF_FONT_FILES) {
     if (!wanted.has(face.family)) continue;
+    // The screen's measurement is what the PDF's word positions come from, so
+    // a face it did not paint with is not carried.
+    let painted = false;
+    try {
+      painted = await onScreen(face.family, face.style);
+    } catch {
+      painted = false;
+    }
+    if (!painted) continue;
     const bytes = await loadOnce(face.file, load);
     if (!bytes?.length) continue;
     try {
