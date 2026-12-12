@@ -195,6 +195,7 @@ function emptyQuill(): QuillResult {
     textColors: [],
     defaultCharStyles: [],
     defaultParaStyles: [],
+    tableCells: new Map(),
   };
 }
 
@@ -278,6 +279,9 @@ export function buildDocument(
 
   // Linked frames share one story. Flow it across them before building any
   // page so each frame receives its own slice instead of the whole text.
+  // A table story's cell ends come from its TCD chunk, keyed by block index.
+  const cellEndsByTextId = tableCellEndsByTextId(quill);
+
   const flowedHtml = buildFlows(
     contents,
     quill,
@@ -425,6 +429,7 @@ export function buildDocument(
             shapeInfo,
             esc,
             story,
+            cellEnds: shapeInfo.textId != null ? cellEndsByTextId.get(shapeInfo.textId) : undefined,
             quill,
             palette,
             fonts,
@@ -733,6 +738,8 @@ interface TableBuildArgs {
   shapeInfo: ShapeInfo;
   esc: EscherShape | undefined;
   story: Story | undefined;
+  /** Cell ends from the story's TCD chunk, in bytes from the story start. */
+  cellEnds: number[] | undefined;
   quill: QuillResult;
   palette: { r: number; g: number; b: number }[];
   fonts: Set<string>;
@@ -763,7 +770,11 @@ function buildTable(args: TableBuildArgs): TableObject | null {
   const grid = records.filter((cell) => cell.row < rows && cell.col < columns);
   if (!grid.length || grid.length > MAX_TABLE_CELLS) return null;
 
-  const texts = cellTexts(story, splitCellParagraphs(story), grid.length);
+  // Separators first, then the TCD cell ends, then one paragraph per cell.
+  const texts =
+    separatorTexts(story, grid.length) ??
+    (args.cellEnds ? splitStoryByEnds(story, args.cellEnds, grid.length) : null) ??
+    paragraphTexts(story, grid.length);
   if (!texts) return null;
 
   const base = textStyleFor(args.shapeInfo, args.esc, story, args.quill, args.palette, args.fonts);
@@ -863,18 +874,121 @@ function isEmptyGroup(group: StoryParagraph[]): boolean {
   return group.every((para) => para.spans.every((span) => !span.text.trim()));
 }
 
-/** Pairs each cell with its paragraphs, or gives up so the caller can fall back. */
-function cellTexts(
-  story: Story,
-  groups: StoryParagraph[][],
-  count: number,
-): StoryParagraph[][] | null {
+/** The 0x0F-separated groups, when they pair with the cells. */
+function separatorTexts(story: Story, count: number): StoryParagraph[][] | null {
+  const groups = splitCellParagraphs(story);
   if (groups.length === count) return groups;
   if (groups.length > count && groups.slice(count).every(isEmptyGroup)) {
     return groups.slice(0, count);
   }
-  // A story with no separators still reads correctly one paragraph per cell.
-  if (story.paragraphs.length === count) return story.paragraphs.map((para) => [para]);
+  return null;
+}
+
+/** A story with no separators still reads correctly one paragraph per cell. */
+function paragraphTexts(story: Story, count: number): StoryParagraph[][] | null {
+  if (story.paragraphs.length !== count) return null;
+  return story.paragraphs.map((para) => [para]);
+}
+
+/** Maps each table story's text id to the cell ends its TCD chunk lists. */
+function tableCellEndsByTextId(quill: QuillResult): Map<number, number[]> {
+  const map = new Map<number, number[]>();
+  if (!quill.tableCells.size) return map;
+  for (const [textId, story] of quill.texts) {
+    const ends = quill.tableCells.get(story.blockIndex);
+    if (ends && ends.length > 1) map.set(textId, ends);
+  }
+  return map;
+}
+
+interface FlatChar {
+  ch: string;
+  style: CharStyle;
+  paraStyle: ParaStyle;
+}
+
+/** The story as one run of characters, with a paragraph mark after each paragraph. */
+function flattenStory(story: Story): FlatChar[] {
+  const out: FlatChar[] = [];
+  for (const para of story.paragraphs) {
+    for (const span of para.spans) {
+      for (let i = 0; i < span.text.length; i++) {
+        out.push({ ch: span.text[i], style: span.style, paraStyle: para.style });
+      }
+    }
+    out.push({
+      ch: "\n",
+      style: para.spans[para.spans.length - 1]?.style ?? {},
+      paraStyle: para.style,
+    });
+  }
+  return out;
+}
+
+/** Rebuilds paragraphs from a slice of the flattened story. */
+function charsToParagraphs(chars: FlatChar[]): StoryParagraph[] {
+  const paragraphs: StoryParagraph[] = [];
+  let spans: StorySpan[] = [];
+  let text = "";
+  let spanStyle: CharStyle = {};
+  let paraStyle: ParaStyle = {};
+  let started = false;
+
+  const flushSpan = () => {
+    if (text) spans.push({ text, style: spanStyle });
+    text = "";
+  };
+  const flushParagraph = () => {
+    flushSpan();
+    if (spans.length) paragraphs.push({ spans, style: paraStyle });
+    spans = [];
+    started = false;
+  };
+
+  for (const entry of chars) {
+    if (entry.ch === "\n") {
+      flushParagraph();
+      continue;
+    }
+    if (!started) {
+      paraStyle = entry.paraStyle;
+      spanStyle = entry.style;
+      started = true;
+    } else if (entry.style !== spanStyle) {
+      flushSpan();
+      spanStyle = entry.style;
+    }
+    text += entry.ch;
+  }
+  flushParagraph();
+  return paragraphs;
+}
+
+/**
+ * Splits a table story at the cell ends its TCD chunk lists. The ends are byte
+ * offsets, so each becomes a character offset by halving it. A list that does
+ * not pair with the cells is refused, so the caller can fall back.
+ */
+function splitStoryByEnds(
+  story: Story,
+  ends: number[],
+  count: number,
+): StoryParagraph[][] | null {
+  const flat = flattenStory(story);
+  if (!flat.length) return null;
+  const groups: StoryParagraph[][] = [];
+  let start = 0;
+  for (const end of ends) {
+    const stop = Math.min(flat.length, Math.max(start, Math.round(end / 2)));
+    groups.push(charsToParagraphs(flat.slice(start, stop)));
+    start = stop;
+  }
+  // The story ends with one more cell end and an empty cell.
+  while (groups.length > count && isEmptyGroup(groups[groups.length - 1])) groups.pop();
+  if (groups.length === count) return groups;
+  if (groups.length > count && groups.slice(count).every(isEmptyGroup)) {
+    return groups.slice(0, count);
+  }
   return null;
 }
 

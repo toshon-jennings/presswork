@@ -91,7 +91,12 @@ function escapedParagraph(text: string) {
 }
 
 /** A model with one table shape on page 1 whose story holds `cellTexts`. */
-function tableModel(cellTexts: string[], cells: PubModel["contents"]["cells"]): PubModel {
+function tableModel(
+  cellTexts: string[],
+  cells: PubModel["contents"]["cells"],
+  tableCells = new Map<number, number[]>(),
+  grid = { rows: 2, columns: 2 },
+): PubModel {
   return {
     contents: {
       widthEmu: 7772400,
@@ -126,8 +131,8 @@ function tableModel(cellTexts: string[], cells: PubModel["contents"]["cells"]): 
             borderImageId: null,
             cropType: null,
             table: {
-              rows: 2,
-              columns: 2,
+              rows: grid.rows,
+              columns: grid.columns,
               cellsSeqNum: 9,
               columnSizesEmu: [1270000, 1270000],
               rowSizesEmu: [635000, 635000],
@@ -144,6 +149,7 @@ function tableModel(cellTexts: string[], cells: PubModel["contents"]["cells"]): 
       textColors: [],
       defaultCharStyles: [],
       defaultParaStyles: [],
+      tableCells,
     },
     escher: {
       shapes: new Map([
@@ -244,6 +250,36 @@ describe("table import", () => {
     expect(table.cells[0].style.padding).toBeCloseTo(7.2, 1);
     expect(report.tables).toBe(1);
     expect(report.issues.some((issue) => issue.detail.includes("rebuilt as a 2 × 2"))).toBe(true);
+    expect(report.issues.some((issue) => issue.detail.startsWith("Table flattened"))).toBe(false);
+  });
+
+  test("a story with no separators is split at the TCD cell ends", () => {
+    const twoCells: PubModel["contents"]["cells"] = new Map([
+      [
+        9,
+        [
+          { row: 0, col: 0, lastRow: 0, lastCol: 0, marginsEmu: null },
+          { row: 0, col: 1, lastRow: 0, lastCol: 1, marginsEmu: null },
+        ],
+      ],
+    ]);
+    // "One\rTwo\rThree": the first cell ends after "Two", the second at the end.
+    const { doc, report } = buildDocument(
+      tableModel(["One", "Two", "Three"], twoCells, new Map([[0, [16, 32]]]), {
+        rows: 1,
+        columns: 2,
+      }),
+      "table.pub",
+      { measureText: false },
+    );
+    const table = doc.pages[0].objects.find((obj) => obj.kind === "table");
+    expect(table).toBeDefined();
+    if (!table || table.kind !== "table") return;
+    expect(table.cells).toHaveLength(2);
+    expect(table.cells[0].html).toContain("One");
+    expect(table.cells[0].html).toContain("Two");
+    expect(table.cells[1].html).toContain("Three");
+    expect(table.cells[1].html).not.toContain("One");
     expect(report.issues.some((issue) => issue.detail.startsWith("Table flattened"))).toBe(false);
   });
 

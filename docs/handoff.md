@@ -64,11 +64,17 @@ then open the files the current step names. Old conversations are not needed.
   renderer scales them to the frame). The cells chunk (type 0x63) holds array
   block 0x02 with one record per cell: first and last row in 0x01/0x02, first
   and last column in 0x03/0x04, and the four text margins in 0x0A–0x0D.
-- The cell text is one Quill story, separated by 0x0F, in reading order, with a
-  merged cell appearing once. `buildTable` in `src/format/pub/index.ts` splits
-  the story on that separator. If the counts do not pair, it tries one
-  paragraph per cell; if that fails too it keeps the old flattened text and
-  reports it. `quill.ts` now keeps 0x0F so the split is possible, and both
+- The cell text is one Quill story, in reading order, with a merged cell
+  appearing once. `buildTable` in `src/format/pub/index.ts` splits it three
+  ways, in this order: on 0x0F separators; at the cell ends the story's Quill
+  `TCD` chunk lists (Publisher 2002+ files often have no separators); then one
+  paragraph per cell. If none pairs with the cells it keeps the old flattened
+  text and reports it.
+- `TCD` is read in `quill.ts`: the count is stored one short, the ends start at
+  0x0C, and every end but the last gains the two bytes of its closing paragraph
+  mark. The chunk's id is the block index of its story, so `tableCells` is keyed
+  that way and the importer matches it through `story.blockIndex`. Ends are byte
+  offsets, so each becomes a character offset by halving it. `quill.ts` now keeps 0x0F so the split is possible, and both
   `storyToHtml` and the linked-frame flow strip it, so it can never reach
   ordinary text.
 - New model kind `table` with `columns`, `rows`, `cells` (grid corner, spans,
@@ -86,10 +92,10 @@ then open the files the current step names. Old conversations are not needed.
   model stores one), cells are top-anchored, and a table over 2,000 cells or
   64 columns is treated as damage. Cell fills and cell rules are **not**
   recovered; a table prints with its frame's own fill and line only.
-- Checked: `bun test` 38 pass (5 new cases: the table record fields, a non-table
-  shape staying null, the import pairing cell text with cells, the fallback,
-  and grid scaling), `bun run build` clean with the worker still a separate
-  chunk. In the built app through `vite preview` I restored a stored document
+- Checked: `bun test` 40 pass (7 new cases: the table record fields, a
+  non-table shape staying null, the import pairing cell text with cells, the
+  `TCD` split, the fallback, grid scaling, and the `TCD` reader), `bun run
+  build` clean with the worker still a separate chunk. In the built app through `vite preview` I restored a stored document
   with a 3 × 3 table: eight cells drew at their own positions and sizes, the
   merged cell spanned two columns, header cells kept bold and prices right
   aligned, and typing in a cell reached the saved draft. No console errors.
@@ -98,8 +104,8 @@ then open the files the current step names. Old conversations are not needed.
   `normalizeTable` fills a missing one), and 0x0F could reach linked-frame text.
   The auditor also produced a PNG and a PDF of a table; I did not open them.
 - Not exercised: any real Publisher file with a table. The grid, the sizes, the
-  cell list and the 0x0F split are checked against synthetic bytes only. The
-  2k2 `TCD` chunk, which some files use to give cell ends directly, is not read.
+  cell list, the 0x0F split and the `TCD` cell ends are checked against
+  synthetic bytes only.
 
 ## Next step: 11, finish the handoff path
 

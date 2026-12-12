@@ -64,6 +64,12 @@ export interface QuillResult {
   textColors: number[];
   defaultCharStyles: CharStyle[];
   defaultParaStyles: ParaStyle[];
+  /**
+   * Table cell ends, keyed by the story's block index. Each list holds byte
+   * offsets into the TEXT chunk, one per cell, with the last one at the story
+   * end. Publisher 2002+ files use this instead of 0x0F separators.
+   */
+  tableCells: Map<number, number[]>;
 }
 
 interface ChunkRef {
@@ -86,6 +92,7 @@ export function parseQuill(bytes: Uint8Array): QuillResult {
     textColors: [],
     defaultCharStyles: [],
     defaultParaStyles: [],
+    tableCells: new Map(),
   };
   if (bytes.length < 0x20) return result;
 
@@ -157,6 +164,10 @@ export function parseQuill(bytes: Uint8Array): QuillResult {
       } else if (chunk.name === "FONT") {
         r.seek(chunk.offset);
         parseFonts(r, result);
+      } else if (chunk.name === "TCD ") {
+        r.seek(chunk.offset);
+        const ends = parseTableCellEnds(r, chunk);
+        if (ends.length > 1) result.tableCells.set(chunk.id, ends);
       }
     } catch {
       // Ignore a single unreadable formatting chunk; text may still be intact.
@@ -464,6 +475,27 @@ function parseColors(r: BinReader, chunk: ChunkRef, result: QuillResult): void {
       if (info.id === 0x01) result.textColors.push(info.data >>> 0);
     }
   }
+}
+
+/**
+ * A TCD chunk lists where each cell of a table story ends. The count is stored
+ * one short, the ends start at 0x0C, and every end but the last stops short of
+ * the cell's closing paragraph mark, so it gains the two bytes of that mark.
+ * The chunk's id is the block index of the story it belongs to.
+ */
+function parseTableCellEnds(r: BinReader, chunk: ChunkRef): number[] {
+  const count = r.u32() + 1;
+  if (count < 2 || count > 5000) return [];
+  r.seek(chunk.offset + 0xc);
+  const limit = chunk.offset + chunk.length;
+  const ends: number[] = [];
+  for (let i = 0; i < count; i++) {
+    if (r.tell() + 4 > limit) break;
+    let end = r.u32();
+    if (i !== count - 1) end += 2;
+    ends.push(end);
+  }
+  return ends;
 }
 
 function parseFonts(r: BinReader, result: QuillResult): void {

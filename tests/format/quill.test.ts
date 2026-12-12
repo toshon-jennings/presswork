@@ -5,7 +5,7 @@ import { Bytes, concat, flag, prop, record } from "./synthetic";
 
 const TABLE_AT = 0x18;
 const REFS_AT = TABLE_AT + 8;
-const CHUNKS = ["TEXT", "STRS", "SYID", "FDPC", "FDPP", "FONT", "PL  "];
+const CHUNKS = ["TEXT", "STRS", "SYID", "TCD ", "FDPC", "FDPP", "FONT", "PL  "];
 const TEXT_AT = REFS_AT + CHUNKS.length * 24;
 const TEXT = "Hello\rWorld";
 const STORY_ID = 42;
@@ -19,6 +19,9 @@ function buildQuill(): Uint8Array {
   const textChunk = new Bytes().utf16(TEXT).bytes();
   const strsChunk = new Bytes().u32(1).u32(8).u32(0).u32(TEXT.length).bytes();
   const syidChunk = new Bytes().u32(0).u32(1).u32(STORY_ID).bytes();
+  // Two cells: "Hello\r" ends at byte 12 (stored 10, without its mark) and
+  // "World" ends at byte 22, the story length.
+  const tcdChunk = new Bytes().u32(1).zeros(8).u32(10).u32(22).bytes();
 
   const bold = characterStyle([flag(0x02), prop(0x0c, 18 * 12700)]);
   const italic = characterStyle([flag(0x03), prop(0x0c, 12 * 12700), prop(0x2e, 3)]);
@@ -46,7 +49,7 @@ function buildQuill(): Uint8Array {
   const colours = new Bytes().u8(0x01).u8(0x20).u32(0x0000ff00).bytes();
   const plChunk = concat([new Bytes().u32(1).zeros(8).u32(4 + colours.length).bytes(), colours]);
 
-  const chunks = [textChunk, strsChunk, syidChunk, fdpcChunk, fdppChunk, fontChunk, plChunk];
+  const chunks = [textChunk, strsChunk, syidChunk, tcdChunk, fdpcChunk, fdppChunk, fontChunk, plChunk];
   const stream = new Bytes().zeros(TABLE_AT).u16(0).u16(chunks.length).u32(0xffffffff);
   let offset = TEXT_AT;
   chunks.forEach((chunk, i) => {
@@ -78,6 +81,12 @@ describe("Quill reader", () => {
     expect(paragraph.style.spaceAfterEmu).toBe(45720);
   });
 
+  test("reads the TCD cell ends, keyed by the story's block index", () => {
+    const quill = parseQuill(buildQuill());
+    // Each end but the last gains the two bytes of its closing paragraph mark.
+    expect(quill.tableCells.get(0)).toEqual([12, 22]);
+  });
+
   test("zeroes return an empty result instead of a story", () => {
     const quill = parseQuill(new Bytes().zeros(64).bytes());
     expect(quill.texts.size).toBe(0);
@@ -95,7 +104,7 @@ describe("Quill reader", () => {
 
   test("a damaged optional chunk costs the formatting, not the text", () => {
     const bytes = buildQuill();
-    const lengthAt = REFS_AT + (CHUNKS.length - 1) * 24 + 20; // the colour table
+    const lengthAt = REFS_AT + CHUNKS.indexOf("PL  ") * 24 + 20; // the colour table
     new DataView(bytes.buffer).setUint32(lengthAt, 0xffff, true);
     const quill = parseQuill(bytes);
     expect(quill.textColors).toEqual([]);
