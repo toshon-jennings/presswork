@@ -718,7 +718,7 @@ export const TEMPLATES: Template[] = [
     id: "newsletter",
     name: "Newsletter",
     blurb: "A two-page serif newsletter with a masthead, columns and a pantry sidebar.",
-    swatch: "linear-gradient(135deg,#f8f4ea 60%, #c8b78f 60%)",
+    swatch: "linear-gradient(135deg,#d9c9a5 55%, #2c2a23 55%)",
     size: "Letter · 2 pages",
     build: newsletter,
     pageW: 612,
