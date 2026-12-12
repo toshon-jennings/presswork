@@ -26,10 +26,11 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - Master-page background colour and furniture are merged into each page behind its own objects, with shared shape ids built once. Both POI samples have an empty master page, so their page-level headers and page-number frames are unchanged; a synthetic master built from the newsletter's page-number frame appeared on all six pages, exactly once on its original page.
 - The import report itemises every known loss by page and frame: placeholders for undrawable pictures, flattened tables, guessed margins, page-limit drops, frame overflow, and requested fonts against those actually installed. Checked on both POI samples (5 and 9 placeholders; 10 and 19 located issues after the linked-frame, master-page and empty-page work); Copy and Download produce the same text.
 - Production build passes; the GitHub Pages deployment succeeds.
+- The diff harness runs on `SampleNewsletter.pub` against a PDF that Presswork exported itself: 6 pages, a contact sheet, a score per page and a report file. That proves the wiring only; no Publisher-exported PDF has been compared yet.
 
 ### Not yet proven
 
-- No committed `.pub` fixture corpus (a handful of Apache POI samples were used for spot checks), and no comparison against Publisher-exported PDFs.
+- No committed `.pub` fixture corpus (a handful of Apache POI samples were used for spot checks), and no comparison against Publisher-exported PDFs. The diff harness has only been run against a PDF that Presswork itself exported.
 - No real Publisher file with a non-empty master page has been tested; both POI sample masters are empty, so master merging is verified with a synthetic fixture.
 - No automated test suite.
 - The report names each known loss and where it is, but it cannot recover the content it reports; missing fonts still fall back to a generic sans-serif.
@@ -118,6 +119,8 @@ Effort is rough: **S** = hours, **M** = 1–3 days, **L** = 1–2 weeks for one 
 **Done when:** each fixture produces a contact sheet and a per-page score, and a layout regression is visible without opening the app.
 
 **Touches:** `scripts/`, `src/format/pub/`, CI workflow.
+
+**Status:** the harness exists (12 December 2026) as `scripts/diff.ts` and `scripts/diffPage.ts`, run with `bun run diff <file.pub> <reference.pdf>`. It bundles the app's own importer and PNG exporter into headless Chrome, rasterises the reference with `pdftoppm` or `mutool`, and writes `page-N.png`, `contact-sheet.png` and `report.txt` to `fixtures/diff/<name>/`. The contact sheet shows each page three ways — Presswork, reference, and a red difference overlay — under a caption with the mean colour difference (0% identical) and the share of pixels beyond a threshold. It also reports the reference's paper size next to the import's, so a size or orientation mismatch is named instead of quietly folded into the score. `--self` uses Presswork's own PDF export as the reference and labels the run as a plumbing check. Checked on `SampleNewsletter.pub` with `--self`: 6 pages, 0.00–4.19% per page, contact sheet readable, the "no reference page" pane appears when the PDF has fewer pages, and a machine without poppler exits with an install message. There is still no Publisher-exported PDF, so no fidelity number exists yet. The first plumbing run also showed a real disagreement between the two exporters: the PDF draws a thin rule around every text frame that the PNG does not, and a minimal jsPDF clip test reproduces it, so the clip path is stroked as well as used for clipping (`src/export/pdf.ts`). Not investigated here.
 
 ### 3. Make every loss visible: itemised report + placeholders — done (5 Dec 2026)
 

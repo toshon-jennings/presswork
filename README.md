@@ -72,6 +72,17 @@ bun run build     # type-check + production build into dist/
 bun run preview   # serve the production build locally
 ```
 
+## Checking import fidelity
+
+`bun run diff` compares an import with a reference PDF, page by page:
+
+```bash
+bun run diff path/to/file.pub path/to/file.pdf
+bun run diff path/to/file.pub --self    # reference from Presswork's own export
+```
+
+Each page is rendered by the app's PNG exporter in headless Chrome, the reference PDF is rasterised, and the command writes `page-N.png`, `contact-sheet.png` and `report.txt` into `fixtures/diff/<name>/`. It prints the mean colour difference per page (0% identical, higher is worse) and how many pixels differ. `--self` proves the wiring only: it says nothing about fidelity. The harness needs `pdftoppm` (poppler) or `mutool` (mupdf-tools), plus Chrome or Chromium (`CHROME_PATH` if needed).
+
 ## Deploying
 
 The app is a static bundle, so any static host works.

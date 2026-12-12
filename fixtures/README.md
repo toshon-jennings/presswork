@@ -14,6 +14,10 @@ newsletter.pdf
 
 The PDF is the ground truth. The `.pub` file is the input.
 
+Then run `bun run diff fixtures/newsletter.pub fixtures/newsletter.pdf`. It
+writes a per-page score, a contact sheet and a report into
+`fixtures/diff/newsletter/`. That folder is ignored by git too.
+
 ## What to collect
 
 Three to five files, covering:
