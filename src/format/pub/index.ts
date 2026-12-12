@@ -6,8 +6,9 @@
  * and rebuilds them as editable Presswork objects.
  *
  * Publisher's layout format was never published. Text, pictures, page size,
- * fills and approximate geometry are recovered; master pages, WordArt and
- * table structure are simplified. See the import report for what was skipped.
+ * fills and approximate geometry are recovered; master-page furniture is
+ * merged, while WordArt and table structure are simplified. See the import
+ * report for what was skipped.
  */
 
 import { bytesToBase64, readCfb, u32 } from "../cfb";
@@ -219,6 +220,12 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     fonts,
   );
 
+  const masterPagesBySeq = new Map(
+    [...contents.pages.values()]
+      .filter((page) => page.isMaster && !page.isDummy)
+      .map((page) => [page.seqNum, page] as const),
+  );
+
   pageSeqNums.forEach((seqNum, index) => {
     const info = contents.pages.get(seqNum);
     const page = createPage(`Page ${index + 1}`);
@@ -233,26 +240,45 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     };
     pages.push(pageReport);
 
-    // Page background shape becomes the page colour.
-    const bgSeq = info?.bgShapeSeqNum ?? null;
+    const appliedMaster = info?.appliedMasterSeqNum;
+    const master =
+      appliedMaster != null && appliedMaster > 0
+        ? masterPagesBySeq.get(appliedMaster)
+        : undefined;
+
+    // A page's own background wins; otherwise the master supplies it. Both
+    // background shapes are consumed so they never double as ordinary objects.
+    const bgSeqs = [info?.bgShapeSeqNum ?? null, master?.bgShapeSeqNum ?? null].filter(
+      (seq): seq is number => seq != null,
+    );
+    const bgSeq = bgSeqs[0] ?? null;
     if (bgSeq != null) {
       const bg = escher.shapes.get(bgSeq);
       if (bg?.fill?.kind === "solid" && bg.fill.colorRef !== undefined) {
         page.background = rgbToHex(resolveColor(bg.fill.colorRef, palette));
-        const bgInfo = contents.shapeInfos.get(bgSeq);
-        if (!bgInfo?.textId) consumed.add(bgSeq);
       }
     }
+    for (const seq of bgSeqs) {
+      const bgInfo = contents.shapeInfos.get(seq);
+      if (!bgInfo?.textId) consumed.add(seq);
+    }
 
-    const topSeqs = info?.shapeSeqNums ?? [];
-    const ordered = [...topSeqs].sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
+    const byOrder = (a: number, b: number) =>
+      (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9);
+    const masterSeqs = [...(master?.shapeSeqNums ?? [])].sort(byOrder);
+    const pageSeqs = [...(info?.shapeSeqNums ?? [])].sort(byOrder);
     const list: number[] = [];
+    const added = new Set<number>();
     const collect = (seq: number) => {
+      if (added.has(seq)) return;
+      added.add(seq);
       list.push(seq);
       const kids = childrenOf.get(seq);
       if (kids) for (const kid of kids) if (kid.seqNum != null) collect(kid.seqNum);
     };
-    for (const seq of ordered) collect(seq);
+    // Master furniture sits behind the page's own objects.
+    for (const seq of masterSeqs) collect(seq);
+    for (const seq of pageSeqs) collect(seq);
     if (!list.length && !hasPageRecords) for (const seq of escher.shapes.keys()) list.push(seq);
 
     for (let listIndex = 0; listIndex < list.length; listIndex++) {
@@ -406,8 +432,13 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     doc.pages.push(page);
   });
 
-  // Master pages are recorded but not merged; note it for the report.
-  const masterPages = [...contents.pages.values()].filter((p) => p.isMaster && !p.isDummy).length;
+  const unresolvedMasters = new Set<number>();
+  for (const seq of pageSeqNums) {
+    const applied = contents.pages.get(seq)?.appliedMasterSeqNum;
+    if (applied != null && applied > 0 && !masterPagesBySeq.has(applied)) {
+      unresolvedMasters.add(applied);
+    }
+  }
 
   const warnings: string[] = [];
   if (!textBoxes && !imageCount && !shapeCount) {
@@ -419,11 +450,12 @@ export function buildDocument(model: PubModel, fileName: string): PubImportResul
     "Publisher's layout format is proprietary: positions, text and pictures are recovered, but WordArt, wrapped text and complex shapes may be approximate.",
   );
 
-  if (masterPages) {
+  if (unresolvedMasters.size) {
+    const missing = [...unresolvedMasters].join(", ");
     issues.unshift({
       page: null,
       where: "",
-      detail: `${masterPages} master page${masterPages === 1 ? "" : "s"} detected; page numbers, rules and headers are not merged into the pages.`,
+      detail: `Master page${unresolvedMasters.size === 1 ? "" : "s"} ${missing} could not be found; furniture from ${unresolvedMasters.size === 1 ? "it" : "them"} was not merged.`,
     });
   }
   issues.unshift({
