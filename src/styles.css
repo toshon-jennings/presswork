@@ -2502,6 +2502,14 @@ button:disabled {
   color: var(--muted);
 }
 
+/* A short explanation under a control, in a dialog. */
+p.report-hint {
+  margin: -4px 0 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 /* ------------------------------------------------------------------ */
 /* Toasts & busy                                                       */
 /* ------------------------------------------------------------------ */

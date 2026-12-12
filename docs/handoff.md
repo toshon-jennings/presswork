@@ -8,8 +8,8 @@ then open the files the current step names. Old conversations are not needed.
 | | | |
 | --- | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables) |
-| Next | Step 11, finish the handoff path (save in place, bleed, page ranges) |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables), step 11 (bleed, page ranges, save in place, embedded fonts) |
+| Next | Step 9, render TIFF/WMF/EMF pictures. Step 11 is finished; the three open ends it leaves are named under "What is left of the handoff path" below. |
 
 ## Rules for one step
 
@@ -57,7 +57,79 @@ then open the files the current step names. Old conversations are not needed.
 - Re-run 12 December 2026 on `SampleNewsletter.pub`: exit 0, the same 10 shrunk
   frames, nine at their canvas height and the page-4 caption frame `+1.0`.
 
-## Last step: 10, parser toughness (continued)
+## Last step: 11, finish the handoff path (done 12 Dec)
+
+Step 11 was done in four parts, in this order: bleed and crop marks, the page
+range and the export dialog, save in place, and — the last part — embedded
+fonts. The font part is described near the end of this section, after the
+picker note.
+
+- **PDF options.** `exportPdf(doc, { pages, bleed, cropMarks })` takes 1-based
+  page numbers, a bleed in points and trim marks. The paper becomes the trim
+  size plus the bleed on every side and the design is drawn inside it. The page
+  colour fills the whole paper, and shapes and pictures within 0.5 pt of the
+  trim edge grow outward by the bleed; a text frame and a table keep their box,
+  so their text and rules do not move. Marks sit 2 mm off the trim edge and need
+  a bleed of 4 mm or more. `bleedBox`, `drawCropMarks` and `pagesToDraw` in
+  `src/export/pdf.ts` hold that logic.
+- **Dialog.** `ExportPdfDialog` in `src/components/Dialogs.tsx`: All pages / This
+  page / Range, a bleed in mm, a crop-mark switch that only appears once the
+  bleed allows it, and a footer with the page count and the resulting page box.
+  File → Export as PDF and ⌘P open it; the last bleed is remembered in
+  `pdfDefaults` in `src/App.tsx`.
+- **Save in place.** `canSaveInPlace`, `chooseSaveFile` and `saveToHandle` in
+  `src/lib/files.ts` write through the File System Access picker. `save()` in
+  `App.tsx` asks once, then replaces that file; a cancelled picker saves nothing
+  and says nothing; a failed write drops the handle so the next save asks again.
+  Without a picker (Safari, Firefox) it downloads as before. The handle is reset
+  on new, open, import, template and draft restore, so a document never
+  overwrites another document's file.
+- **Checked** in headless Chrome on `SampleNewsletter.pub`: all pages 6 at
+  595.3 × 841.9 pt; page 2 alone 1 page; page 2 with a 3 mm bleed 612.3 ×
+  858.9 pt; pages 2–3 with a 5 mm bleed and marks 623.3 × 869.9 pt. A synthetic
+  page with a block on the trim edge drew it into the bleed corner, left the
+  inside block unmoved, and showed all four corner marks in the raster. The
+  dialog was rendered with the real stylesheet and looked at. Build clean, 43
+  tests pass.
+- **Save in place tests.** `createSaver` in `src/lib/files.ts` now holds the
+  file handle, so the rule is a plain function instead of a React callback.
+  `tests/saveInPlace.test.ts` (6 cases) stands in for the picker with a fake
+  `window.showSaveFilePicker`: two saves write one file once each (one picker
+  call, two writes, each with its own bytes); a cancelled picker writes nothing,
+  leaves the document unbound and asks again next time (a `null` answer and an
+  `AbortError` both count); a browser with no picker downloads instead; a failed
+  write drops the file so the next save asks again; `reset` unbinds it.
+- **Fonts are embedded.** `src/export/pdfFonts.ts` lists the 12 faces that ship
+  with the app (Inter, Playfair Display, Source Serif 4, Archivo Black, Space
+  Mono; the static TTFs in `public/fonts`, SIL OFL 1.1, 2.06 MB). The exporter
+  collects the families the document names, fetches those files from its own
+  origin once per tab, adds them with `addFileToVFS`/`addFont`, then draws each
+  run with `setFont(family, style)`. A style the family does not ship falls back
+  to the nearest it has: bold italic to bold, an absent italic to the upright
+  face. Every other family still goes to base-14, because a browser cannot read
+  the bytes of an installed font.
+- **The space fault.** jsPDF gives a custom face no width for the space
+  character, so a line of Source Serif first came out as `SourceSerifregular.`.
+  A run is now drawn word by word with a pen move between words, measured by
+  jsPDF's own widths (`drawSegmentedRun` in `src/export/pdf.ts`), so the text
+  extracts and renders with its spaces.
+- **Checked:** `tests/pdfFonts.test.ts` (5 cases) builds a real PDF in `bun test`
+  and reads it back: `/FontName /Inter` and `/FontFile2` present, no embedded
+  program for Arial, the style fallbacks, and every shipped file present and
+  TrueType. `bun test` is 58 across 12 files; build clean, fonts copied to
+  `dist/fonts`. In headless Chrome, a six-family page exported 186 kB with
+  twelve embedded CID TrueType faces (`pdffonts`: emb yes, uni yes); I looked at
+  the render, where each family draws as itself and Arial falls back. The sample
+  newsletter, whose fonts are not shipped, still renders correctly from base-14.
+- **Not checked:** a real picker click in a browser, so the permission prompt and
+  a file replaced on disk are untested. The PDF is RGB, not CMYK, and poppler
+  warns `Unknown character collection 'Adobe-Identity-H'` over jsPDF's CMap while
+  still rendering the text. Nothing has been compared against a printing shop's
+  needs.
+- **Also added:** a `p.report-hint` style, which the import report dialog was
+  already using without one.
+
+## Earlier step: 10, parser toughness (continued)
 
 - The two gaps step 10 named were the timeout path and a document with
   thousands of pages. Both are now exercised; the parser needed no change.
@@ -78,8 +150,19 @@ then open the files the current step names. Old conversations are not needed.
 - Measured in headless Chrome with a document built by `buildDocument` and the
   real `PagePane`, not with a real `.pub` of many pages. The visible thumbnails
   still draw; the ones below the list draw as they approach it.
-- Still not done in this step: fuzzing the OLE and Contents readers (the tests
-  use hand-cut bytes), and a real large file.
+- Fuzz: `tests/format/fuzz.test.ts` mutates a real file's bytes with a fixed
+  pseudo-random sequence (120 cases on `SampleNewsletter.pub`, eight in ten
+  aimed at the header, the allocation table, the directory or the Contents
+  stream). Each case must import as a usable document or fail with one sentence
+  a user can read; a runtime fault or a case over 4 s fails the test. Result:
+  87 imported, 33 named failures, 16 distinct messages, slowest 7 ms. A second
+  test fuzzes the synthetic seed a clean checkout gets (40 cases: 34 imported,
+  6 named failures), a third holds the sequence fixed, and a fourth checks an
+  empty and a tiny file. `bun test` is 47 tests across 10 files. A hang cannot be interrupted
+  inside the process, so it surfaces as the test timeout, not as a named case.
+- Still not done in this step: a real `.pub` with thousands of pages, and a
+  check that the fuzz actually covers the OLE path often enough to matter
+  beyond the counts above.
 
 ## Earlier step: 8, rebuild tables
 
@@ -133,13 +216,30 @@ then open the files the current step names. Old conversations are not needed.
   cell list, the 0x0F split and the `TCD` cell ends are checked against
   synthetic bytes only.
 
-## Next step: 11, finish the handoff path
+## What is left of the handoff path
 
-Goal: a `.pub` becomes a reviewed PDF, or a `.presswork` reopens as the same
-file without workarounds. Start with `ROADMAP.md` section 11, then
-`src/lib/files.ts` (save currently downloads a new file each time) and
-`src/export/pdf.ts` (RGB and base-14 fonts today; no bleed, crop marks or page
-range).
+Step 11's goal is met for the app's own documents: a `.pub` becomes a reviewed
+PDF, and a `.presswork` reopens as the same file. Three ends remain, and none of
+them blocks the next step:
+
+- The PDF is RGB, not CMYK.
+- A family the app does not ship (Arial, Gill Sans MT, anything a Publisher file
+  names) still reaches the PDF as a base-14 face, because a browser cannot read
+  the bytes of an installed font. Loading a licensed font file so it can be
+  embedded is step 6's remaining half.
+- No real file-picker click has been made, so the permission prompt and a file
+  replaced on disk are still untested. `tests/saveInPlace.test.ts` covers the
+  rule with a stand-in picker.
+
+## Next step: 9, render TIFF/WMF/EMF pictures
+
+Goal: the picture formats that appear in a real file draw in the editor, the
+PNG and the PDF. Today every one of them becomes a labelled placeholder, so
+nothing disappears without a trace, but nothing draws either. Start with
+`ROADMAP.md` section 9, then `src/format/pub/escher.ts` (where a picture's
+format is decided) and the import report. Step 3's placeholders must keep
+working for whatever stays unsupported. No corpus file has a TIFF or a WMF, so
+this step waits on the same files as step 1 unless a sample turns up.
 
 ## Small follow-ups worth folding into a later step
 

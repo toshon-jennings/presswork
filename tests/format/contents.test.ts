@@ -1,37 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { ChunkType, parseContents } from "../../src/format/pub/contents";
 import { StreamFormatError } from "../../src/format/pub/binary";
-import { Bytes, concat, container, prop, prop16, record, seqBlock, sizedBlock } from "./synthetic";
+import { Bytes, concat, container, contentsStream, prop, prop16, seqBlock, sizedBlock, type ContentsChunk } from "./synthetic";
 
+/** The fixed header a Contents stream starts with, before its first chunk. */
 const HEADER = 0x40;
 const PAGE_W_EMU = 7772400;
 const PAGE_H_EMU = 10058400;
 
-type Chunk = { type: number; parent: number; body: Uint8Array };
-
-/** A Contents stream: header, chunk records, then the chunk directory trailer. */
-function buildContents(chunks: Chunk[]): Uint8Array {
-  const area = new Bytes();
-  const offsets: number[] = [];
-  for (const chunk of chunks) {
-    offsets.push(HEADER + area.length);
-    area.push(record(chunk.body));
-  }
-  const directory = new Bytes();
-  chunks.forEach((chunk, i) => {
-    directory.push(
-      container(0x00, concat([prop16(0x02, chunk.type), prop(0x04, offsets[i]), prop(0x05, chunk.parent)])),
-    );
-  });
-
-  // The trailer starts with its own length, then the directory block.
-  const trailerOffset = HEADER + area.length;
-  const trailerLength = 6 + directory.length;
-  const body = new Bytes().push(new Uint8Array(HEADER)).push(area.bytes());
-  body.setU32(0x1a, trailerOffset);
-  body.u32(trailerLength).push(sizedBlock(0x00, 0x90, directory.bytes()));
-  return body.bytes();
-}
+type Chunk = ContentsChunk;
+const buildContents = contentsStream;
 
 function sampleChunks(): Chunk[] {
   const document = concat([

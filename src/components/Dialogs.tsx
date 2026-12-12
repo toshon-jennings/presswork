@@ -203,6 +203,141 @@ export function PageSetupDialog({ api, onClose }: { api: EditorApi; onClose: () 
   );
 }
 
+/** What the export dialog hands back: 1-based pages, bleed in points. */
+export interface PdfExportChoice {
+  pages: number[];
+  bleed: number;
+  cropMarks: boolean;
+}
+
+const MM_TO_PT = 72 / 25.4;
+/** Marks shorter than this are not worth printing. */
+const MIN_MARK_BLEED_MM = 4;
+
+function pageList(from: number, to: number): number[] {
+  const low = Math.min(from, to);
+  const high = Math.max(from, to);
+  const pages: number[] = [];
+  for (let page = low; page <= high; page++) pages.push(page);
+  return pages;
+}
+
+export function ExportPdfDialog({
+  pageCount,
+  currentPage,
+  pageW,
+  pageH,
+  defaultBleedMm = 0,
+  defaultCropMarks = false,
+  onClose,
+  onExport,
+}: {
+  pageCount: number;
+  /** 0-based, so "this page" reads the same as the page pane. */
+  currentPage: number;
+  pageW: number;
+  pageH: number;
+  defaultBleedMm?: number;
+  defaultCropMarks?: boolean;
+  onClose: () => void;
+  onExport: (choice: PdfExportChoice) => void;
+}) {
+  const [mode, setMode] = useState<"all" | "current" | "range">(pageCount > 1 ? "all" : "current");
+  const [from, setFrom] = useState(1);
+  const [to, setTo] = useState(pageCount);
+  const [bleedMm, setBleedMm] = useState(defaultBleedMm);
+  const [cropMarks, setCropMarks] = useState(defaultCropMarks);
+
+  const pages =
+    mode === "all" ? pageList(1, pageCount) : mode === "current" ? [currentPage + 1] : pageList(from, to);
+  const bleed = Math.round(bleedMm * MM_TO_PT * 100) / 100;
+  const marksAvailable = bleedMm >= MIN_MARK_BLEED_MM;
+  const boxW = (pageW + bleed * 2) / 72;
+  const boxH = (pageH + bleed * 2) / 72;
+  const trimW = pageW / 72;
+  const trimH = pageH / 72;
+
+  const run = () => {
+    if (!pages.length) return;
+    onExport({ pages, bleed, cropMarks: cropMarks && marksAvailable });
+  };
+
+  return (
+    <Dialog
+      title="Export as PDF"
+      subtitle="Pages, bleed and trim marks for the printer"
+      onClose={onClose}
+      width={520}
+      footer={
+        <>
+          <span className="report-footnote">
+            {pages.length} page{pages.length === 1 ? "" : "s"} · {round2(boxW)} × {round2(boxH)} in page box
+          </span>
+          <button type="button" className="ghost-button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="primary-button small" onClick={run} disabled={!pages.length}>
+            Export PDF
+          </button>
+        </>
+      }
+    >
+      <div className="dialog-grid">
+        <div className="dialog-field">
+          <span>Pages</span>
+          <div className="orientation-row">
+            <button type="button" className={mode === "all" ? "active" : ""} onClick={() => setMode("all")}>
+              All pages
+            </button>
+            <button type="button" className={mode === "current" ? "active" : ""} onClick={() => setMode("current")}>
+              This page
+            </button>
+            <button type="button" className={mode === "range" ? "active" : ""} onClick={() => setMode("range")}>
+              Range
+            </button>
+          </div>
+        </div>
+
+        {mode === "range" && (
+          <div className="grid-2">
+            <NumberInput
+              label="From"
+              value={from}
+              min={1}
+              max={pageCount}
+              step={1}
+              onCommit={setFrom}
+            />
+            <NumberInput label="To" value={to} min={1} max={pageCount} step={1} onCommit={setTo} />
+          </div>
+        )}
+
+        <div className="dialog-divider" />
+
+        <NumberInput
+          label="Bleed on every side"
+          value={bleedMm}
+          min={0}
+          max={20}
+          step={0.5}
+          suffix="mm"
+          onCommit={setBleedMm}
+        />
+        <p className="report-hint">
+          {bleedMm > 0
+            ? `The paper grows to ${round2(boxW)} × ${round2(boxH)} in around the ${round2(trimW)} × ${round2(trimH)} in page. Shapes and pictures that reach the page edge run into the bleed.`
+            : "A bleed adds paper outside the page edge, so a trimmed sheet shows no white line at the edge."}
+        </p>
+        {marksAvailable ? (
+          <Toggle label="Crop marks in the bleed" checked={cropMarks} onChange={setCropMarks} />
+        ) : (
+          <p className="report-hint">Crop marks need a bleed of {MIN_MARK_BLEED_MM} mm or more.</p>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 export function ImportReportDialog({ report, onClose }: { report: PubImportReport; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const missingFonts = report.fonts.filter((font) => !font.available).length;

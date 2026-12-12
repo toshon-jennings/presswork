@@ -2,6 +2,7 @@ import { jsPDF } from "jspdf";
 import { parseRichText, type TextRun } from "../model/html";
 import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TableObject, TextObject } from "../model/types";
 import { cellObjects, placedCells } from "../format/tableLayout";
+import { embedFonts, resolveFace, type EmbeddedFonts } from "./pdfFonts";
 import {
   fitText,
   justifyExtra,
@@ -215,15 +216,19 @@ function drawUnderline(
   doc.line(sx, sy, ex, ey);
 }
 
-function drawJustifiedRun(
+/**
+ * Draws a run one segment at a time and moves the pen itself, so the space
+ * between words is a pen move rather than a space glyph. Justified text needs
+ * that, and so does an embedded font: jsPDF gives a custom face no width for the
+ * space character, so a drawn space closes up in some viewers.
+ */
+function drawSegmentedRun(
   doc: jsPDF,
-  ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
   baseline: number,
   extra: number,
-  run: TextRun,
-  obj: TextObject,
+  measure: (segment: string) => number,
   rad: number,
   cx: number,
   cy: number,
@@ -233,11 +238,11 @@ function drawJustifiedRun(
   for (const segment of segments) {
     if (!segment) continue;
     if (segment === " ") {
-      x += measureRun(ctx, " ", run, obj) + extra;
+      x += measure(" ") + extra;
       continue;
     }
     drawRotatedText(doc, segment, x, baseline, rad, cx, cy, rotation);
-    x += measureRun(ctx, segment, run, obj);
+    x += measure(segment);
   }
   return x;
 }
@@ -266,7 +271,7 @@ function drawTextBackground(doc: jsPDF, obj: TextObject): void {
   }
 }
 
-function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext2D): void {
+function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext2D, fonts: EmbeddedFonts): void {
   try {
     doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: obj.opacity }));
   } catch {
@@ -322,7 +327,13 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
     for (const placed of entry.line.runs) {
       const run = placed.run;
       const size = runSize(run, textObj);
-      doc.setFont(fontFor(run.family ?? s.fontFamily), fontStyle(run, s));
+      // A family that travels with the export is drawn as itself; any other
+      // family still needs a base-14 stand-in.
+      const family = run.family ?? s.fontFamily;
+      const style = fontStyle(run, s);
+      const face = resolveFace(fonts, family, style);
+      if (face) doc.setFont(face.name, face.style);
+      else doc.setFont(fontFor(family), style);
       doc.setFontSize(size);
       try {
         doc.setCharSpace(runLetterSpacing(run, textObj));
@@ -333,10 +344,15 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
       doc.setTextColor(color[0], color[1], color[2]);
       const isLast = placed === entry.line.runs[entry.line.runs.length - 1];
       const text = isLast ? placed.text.replace(/\s+$/, "") : placed.text;
-      const runStart = x;
+              const runStart = x;
       if (text) {
-        if (extra > 0) {
-          x = drawJustifiedRun(doc, ctx, text, x, baseline, extra, run, textObj, rad, cx, cy, obj.rotation);
+        // An embedded face is measured by jsPDF, which owns the widths it will
+        // draw with; any other run is measured on the canvas, like the editor.
+        if (extra > 0 || face) {
+          const measure = face
+            ? (segment: string) => doc.getTextWidth(segment)
+            : (segment: string) => measureRun(ctx, segment, run, textObj);
+          x = drawSegmentedRun(doc, text, x, baseline, extra, measure, rad, cx, cy, obj.rotation);
         } else {
           drawRotatedText(doc, text, x, baseline, rad, cx, cy, obj.rotation);
           x += placed.width;
@@ -373,7 +389,7 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
 }
 
 /** A table's box, then each cell drawn as a clipped text frame. */
-function drawTableObject(doc: jsPDF, obj: TableObject, ctx: CanvasRenderingContext2D): void {
+function drawTableObject(doc: jsPDF, obj: TableObject, ctx: CanvasRenderingContext2D, fonts: EmbeddedFonts): void {
   try {
     doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: obj.opacity }));
   } catch {
@@ -389,7 +405,7 @@ function drawTableObject(doc: jsPDF, obj: TableObject, ctx: CanvasRenderingConte
     doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, style);
   }
   const cells = cellObjects(obj);
-  for (const spot of placedCells(obj)) drawTextObject(doc, cells[spot.index], ctx);
+  for (const spot of placedCells(obj)) drawTextObject(doc, cells[spot.index], ctx, fonts);
   try {
     doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: 1 }));
   } catch {
@@ -544,6 +560,101 @@ async function drawImageObject(doc: jsPDF, obj: Extract<SceneObject, { kind: "im
 export interface PdfExportOptions {
   title?: string;
   onProgress?: (done: number, total: number) => void;
+  /** 1-based page numbers to draw, in the order given. Default: every page. */
+  pages?: number[];
+  /** Extra paper on every side of the trim edge, in points. Default 0. */
+  bleed?: number;
+  /** Trim marks in the bleed area. They need the room a bleed gives them. */
+  cropMarks?: boolean;
+}
+
+const MM_TO_PT = 72 / 25.4;
+/** A box this close to the trim edge counts as touching it. */
+const BLEED_TOUCH_TOLERANCE = 0.5;
+/** Free paper between a trim mark and the trim edge. */
+const CROP_MARK_GAP = 2 * MM_TO_PT;
+
+/**
+ * Art that reaches the trim edge has to run into the bleed, or the trimmed
+ * sheet shows a white sliver at the edge. Shapes and pictures grow outward by
+ * the bleed; a text frame and a table keep their box, so their text and rules
+ * stay where the editor put them.
+ */
+function bleedBox(obj: SceneObject, bleed: number, pageW: number, pageH: number): SceneObject {
+  if (bleed <= 0) return obj;
+  if (obj.kind !== "shape" && obj.kind !== "image") return obj;
+  const left = obj.x <= BLEED_TOUCH_TOLERANCE;
+  const right = obj.x + obj.w >= pageW - BLEED_TOUCH_TOLERANCE;
+  const top = obj.y <= BLEED_TOUCH_TOLERANCE;
+  const bottom = obj.y + obj.h >= pageH - BLEED_TOUCH_TOLERANCE;
+  if (!left && !right && !top && !bottom) return obj;
+  return {
+    ...obj,
+    x: left ? obj.x - bleed : obj.x,
+    y: top ? obj.y - bleed : obj.y,
+    w: obj.w + (left ? bleed : 0) + (right ? bleed : 0),
+    h: obj.h + (top ? bleed : 0) + (bottom ? bleed : 0),
+  };
+}
+
+/** Four pairs of corner marks, drawn outward from the trim edge to the paper edge. */
+function drawCropMarks(pdf: jsPDF, bleed: number, pageW: number, pageH: number): void {
+  const gap = Math.min(CROP_MARK_GAP, bleed / 2);
+  const trimL = bleed;
+  const trimT = bleed;
+  const trimR = bleed + pageW;
+  const trimB = bleed + pageH;
+  const mediaR = pageW + bleed * 2;
+  const mediaB = pageH + bleed * 2;
+  const [r, g, b] = parseColor("#000000");
+  pdf.setDrawColor(r, g, b);
+  pdf.setLineWidth(0.25);
+  // Horizontal marks beside each corner.
+  pdf.line(0, trimT, trimL - gap, trimT);
+  pdf.line(trimR + gap, trimT, mediaR, trimT);
+  pdf.line(0, trimB, trimL - gap, trimB);
+  pdf.line(trimR + gap, trimB, mediaR, trimB);
+  // Vertical marks above and below each corner.
+  pdf.line(trimL, 0, trimL, trimT - gap);
+  pdf.line(trimL, trimB + gap, trimL, mediaB);
+  pdf.line(trimR, 0, trimR, trimT - gap);
+  pdf.line(trimR, trimB + gap, trimR, mediaB);
+}
+
+/**
+ * Every font family the document asks for, from a frame's own style and from
+ * any inline family an imported run carries.
+ */
+function familiesInDoc(doc: Doc): Set<string> {
+  const families = new Set<string>();
+  const addInline = (html: string) => {
+    for (const match of html.matchAll(/font-family:\s*([^;"'>]+)/gi)) {
+      const name = match[1].trim().replace(/^["']|["']$/g, "").split(",")[0].trim();
+      if (name) families.add(name);
+    }
+  };
+  for (const page of doc.pages) {
+    for (const obj of page.objects) {
+      if (obj.kind === "text") {
+        families.add(obj.style.fontFamily);
+        addInline(obj.html);
+      } else if (obj.kind === "table") {
+        for (const cell of obj.cells) {
+          families.add(cell.style.fontFamily);
+          addInline(cell.html);
+        }
+      }
+    }
+  }
+  return families;
+}
+
+/** The pages to draw, in order, from the caller's 1-based list or every page. */
+function pagesToDraw(doc: Doc, requested?: number[]): number[] {
+  const all = doc.pages.map((_, index) => index + 1);
+  if (!requested?.length) return all;
+  const wanted = new Set(requested.filter((page) => Number.isInteger(page) && page >= 1 && page <= all.length));
+  return all.filter((page) => wanted.has(page));
 }
 
 export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promise<Blob> {
@@ -553,10 +664,14 @@ export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promi
   const ctx = metricsContext();
   if (!ctx) throw new Error("The PDF exporter needs a browser to measure fonts.");
   const first = doc.pages[0];
-  const orientation = doc.pageW > doc.pageH ? "landscape" : "portrait";
+  const bleed = Math.max(0, options.bleed ?? 0);
+  // The paper is the trim size plus the bleed, and the design sits inside it.
+  const mediaW = doc.pageW + bleed * 2;
+  const mediaH = doc.pageH + bleed * 2;
+  const orientation = mediaW > mediaH ? "landscape" : "portrait";
   const pdf = new jsPDF({
     unit: "pt",
-    format: [doc.pageW, doc.pageH],
+    format: [mediaW, mediaH],
     orientation,
     compress: true,
   });
@@ -564,20 +679,29 @@ export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promi
 
   if (!first) return pdf.output("blob");
 
-  const total = doc.pages.length;
+  // The document's own fonts travel in the file, so line lengths match the editor.
+  const fonts = await embedFonts(pdf, familiesInDoc(doc));
+  const pages = pagesToDraw(doc, options.pages);
+  const total = pages.length;
+  const marks = Boolean(options.cropMarks) && bleed > 0;
   for (let index = 0; index < total; index++) {
-    const page = doc.pages[index];
-    if (index > 0) pdf.addPage([doc.pageW, doc.pageH], orientation);
+    const page = doc.pages[pages[index] - 1];
+    if (!page) continue;
+    if (index > 0) pdf.addPage([mediaW, mediaH], orientation);
     const [br, bg, bb] = parseColor(page.background || doc.pageBackground || "#ffffff");
     pdf.setFillColor(br, bg, bb);
-    pdf.rect(0, 0, doc.pageW, doc.pageH, "F");
+    // The paper colour runs into the bleed, so a trimmed edge never shows white.
+    pdf.rect(0, 0, mediaW, mediaH, "F");
 
-    for (const obj of page.objects) {
+    for (const source of page.objects) {
+      const placed = bleedBox(source, bleed, doc.pageW, doc.pageH);
+      const obj = { ...placed, x: placed.x + bleed, y: placed.y + bleed } as SceneObject;
       if (obj.kind === "shape") drawShapeObject(pdf, obj);
       else if (obj.kind === "image") await drawImageObject(pdf, obj);
-      else if (obj.kind === "table") drawTableObject(pdf, obj, ctx);
-      else if (obj.kind === "text") drawTextObject(pdf, obj, ctx);
+      else if (obj.kind === "table") drawTableObject(pdf, obj, ctx, fonts);
+      else if (obj.kind === "text") drawTextObject(pdf, obj, ctx, fonts);
     }
+    if (marks) drawCropMarks(pdf, bleed, doc.pageW, doc.pageH);
     options.onProgress?.(index + 1, total);
   }
 
@@ -585,16 +709,19 @@ export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promi
 }
 
 export function exportPdfNow(doc: Doc): Blob {
-  // Synchronous paths are still useful for tiny documents; images are skipped.
+  // Synchronous paths are still useful for tiny documents; images are skipped,
+  // and there is no await here to fetch the font files, so this path keeps the
+  // base-14 faces.
   const ctx = metricsContext();
+  const fonts: EmbeddedFonts = new Map();
   const orientation = doc.pageW > doc.pageH ? "landscape" : "portrait";
   const pdf = new jsPDF({ unit: "pt", format: [doc.pageW, doc.pageH], orientation, compress: true });
   doc.pages.forEach((page, index) => {
     if (index > 0) pdf.addPage([doc.pageW, doc.pageH], orientation);
     for (const obj of page.objects) {
       if (obj.kind === "shape") drawShapeObject(pdf, obj);
-      else if (obj.kind === "table" && ctx) drawTableObject(pdf, obj, ctx);
-      else if (obj.kind === "text" && ctx) drawTextObject(pdf, obj, ctx);
+      else if (obj.kind === "table" && ctx) drawTableObject(pdf, obj, ctx, fonts);
+      else if (obj.kind === "text" && ctx) drawTextObject(pdf, obj, ctx, fonts);
     }
   });
   return pdf.output("blob");

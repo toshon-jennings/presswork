@@ -4,7 +4,7 @@ import { createDoc } from "./model/doc";
 import type { PubImportReport } from "./format/pub";
 import { importPubInWorker } from "./lib/pubImport";
 import { parseProject, serializeProject } from "./format/project";
-import { downloadBlob, downloadDataUrl, safeFilename } from "./lib/files";
+import { createSaver, downloadBlob, downloadDataUrl, safeFilename } from "./lib/files";
 import { exportPdf } from "./export/pdf";
 import { exportPagePng } from "./export/png";
 import { Ribbon, type RibbonTab } from "./components/Ribbon";
@@ -13,10 +13,14 @@ import { PagePane } from "./components/PagePane";
 import { Inspector } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
 import { StartScreen } from "./components/StartScreen";
-import { ImportReportDialog, PageSetupDialog } from "./components/Dialogs";
+import { ExportPdfDialog, ImportReportDialog, PageSetupDialog, type PdfExportChoice } from "./components/Dialogs";
 import { Icon } from "./components/Icon";
 
-type ModalState = { kind: "pageSetup" } | { kind: "import"; report: PubImportReport } | null;
+type ModalState =
+  | { kind: "pageSetup" }
+  | { kind: "exportPdf" }
+  | { kind: "import"; report: PubImportReport }
+  | null;
 type Toast = { id: number; message: string; kind: "info" | "error" };
 
 export default function App() {
@@ -28,6 +32,9 @@ export default function App() {
   const projectInput = useRef<HTMLInputElement>(null);
   const pubInput = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<number | null>(null);
+  /** The file this document is saved to, so the next save replaces it. */
+  const saver = useRef(createSaver());
+  const [pdfDefaults, setPdfDefaults] = useState({ bleedMm: 0, cropMarks: false });
 
   const notify = useCallback((message: string, kind: "info" | "error" = "info") => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -80,6 +87,7 @@ export default function App() {
               );
             },
           });
+          saver.current.reset();
           api.setDoc(result.doc);
           api.markSaved();
           requestAnimationFrame(() => api.fitZoom());
@@ -88,6 +96,7 @@ export default function App() {
         } else {
           const text = new TextDecoder().decode(bytes);
           const doc = parseProject(text);
+          saver.current.reset();
           api.setDoc(doc);
           api.markSaved();
           requestAnimationFrame(() => api.fitZoom());
@@ -104,6 +113,7 @@ export default function App() {
   );
 
   const startBlank = useCallback(() => {
+    saver.current.reset();
     api.setDoc(createDoc({ title: "Untitled publication" }));
     requestAnimationFrame(() => api.fitZoom());
     setTab("home");
@@ -111,6 +121,7 @@ export default function App() {
 
   const startTemplate = useCallback(
     (doc: ReturnType<typeof createDoc>) => {
+      saver.current.reset();
       api.setDoc(doc);
       requestAnimationFrame(() => api.fitZoom());
       setTab("home");
@@ -120,6 +131,7 @@ export default function App() {
 
   const restoreDraft = useCallback(
     (doc: ReturnType<typeof createDoc>) => {
+      saver.current.reset();
       api.setDoc(doc);
       requestAnimationFrame(() => api.fitZoom());
       setTab("home");
@@ -135,41 +147,61 @@ export default function App() {
 
   const newPublication = useCallback(() => {
     if (!confirmLeave()) return;
+    saver.current.reset();
     api.setDoc(null);
     setTab("home");
   }, [api, confirmLeave]);
 
   const closePublication = useCallback(() => {
     if (!confirmLeave()) return;
+    saver.current.reset();
     api.setDoc(null);
     setTab("home");
   }, [api, confirmLeave]);
 
-  const save = useCallback(() => {
+    const save = useCallback(async () => {
     const doc = api.doc;
     if (!doc) return;
+    const name = safeFilename(doc.title, "presswork");
     const blob = new Blob([serializeProject(doc)], { type: "application/json" });
-    downloadBlob(blob, safeFilename(doc.title, "presswork"));
-    api.markSaved();
-    notify(`Saved ${safeFilename(doc.title, "presswork")}`);
-  }, [api, notify]);
-
-  const savePdf = useCallback(async () => {
-    const doc = api.doc;
-    if (!doc) return;
-    setBusy("Building PDF…");
     try {
-      const blob = await exportPdf(doc, {
-        onProgress: (done, total) => setBusy(`Building PDF… page ${done} of ${total}`),
-      });
-      downloadBlob(blob, safeFilename(doc.title, "pdf"));
-      notify("PDF exported.");
+      const outcome = await saver.current.save(blob, name);
+      // A cancelled picker leaves the document unsaved, without a message.
+      if (outcome.kind === "cancelled") return;
+      api.markSaved();
+      notify(`Saved ${outcome.name}`);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "The PDF could not be built.", "error");
-    } finally {
-      setBusy(null);
+      notify(error instanceof Error ? error.message : "The file could not be saved.", "error");
     }
   }, [api, notify]);
+
+  const exportPdfWith = useCallback(
+    async (choice: PdfExportChoice) => {
+      const doc = api.doc;
+      if (!doc) return;
+      setPdfDefaults({ bleedMm: Math.round((choice.bleed / (72 / 25.4)) * 2) / 2, cropMarks: choice.cropMarks });
+      setBusy("Building PDF…");
+      try {
+        const blob = await exportPdf(doc, {
+          pages: choice.pages,
+          bleed: choice.bleed,
+          cropMarks: choice.cropMarks,
+          onProgress: (done, total) => setBusy(`Building PDF… page ${done} of ${total}`),
+        });
+        downloadBlob(blob, safeFilename(doc.title, "pdf"));
+        notify(
+          choice.pages.length === doc.pages.length
+            ? "PDF exported."
+            : `PDF exported: ${choice.pages.length} of ${doc.pages.length} pages.`,
+        );
+      } catch (error) {
+        notify(error instanceof Error ? error.message : "The PDF could not be built.", "error");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [api, notify],
+  );
 
   const savePng = useCallback(async () => {
     const doc = api.doc;
@@ -197,7 +229,7 @@ export default function App() {
 
       if (mod && key === "s") {
         event.preventDefault();
-        save();
+        void save();
         return;
       }
       if (!api.doc) return;
@@ -236,7 +268,7 @@ export default function App() {
       }
       if (mod && key === "p") {
         event.preventDefault();
-        void savePdf();
+        setModal({ kind: "exportPdf" });
         return;
       }
       if (mod && key === "d") {
@@ -289,11 +321,25 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [api, save, savePdf]);
+  }, [api, save]);
 
   const modalNode =
     modal?.kind === "pageSetup" ? (
       <PageSetupDialog api={api} onClose={() => setModal(null)} />
+    ) : modal?.kind === "exportPdf" && api.doc ? (
+      <ExportPdfDialog
+        pageCount={api.doc.pages.length}
+        currentPage={api.pageIndex}
+        pageW={api.doc.pageW}
+        pageH={api.doc.pageH}
+        defaultBleedMm={pdfDefaults.bleedMm}
+        defaultCropMarks={pdfDefaults.cropMarks}
+        onClose={() => setModal(null)}
+        onExport={(choice) => {
+          setModal(null);
+          void exportPdfWith(choice);
+        }}
+      />
     ) : modal?.kind === "import" ? (
       <ImportReportDialog report={modal.report} onClose={() => setModal(null)} />
     ) : null;
@@ -309,8 +355,8 @@ export default function App() {
             onNew={newPublication}
             onOpen={() => projectInput.current?.click()}
             onImportPub={() => pubInput.current?.click()}
-            onSave={save}
-            onExportPdf={() => void savePdf()}
+            onSave={() => void save()}
+            onExportPdf={() => setModal({ kind: "exportPdf" })}
             onExportPng={() => void savePng()}
             onPageSetup={() => setModal({ kind: "pageSetup" })}
             onClose={closePublication}

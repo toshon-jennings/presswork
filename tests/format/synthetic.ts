@@ -111,6 +111,34 @@ export function record(body: Uint8Array): Uint8Array {
   return new Bytes().u32(4 + body.length).push(body).bytes();
 }
 
+/** One Contents chunk: its type, the parent it hangs from, and its body. */
+export type ContentsChunk = { type: number; parent: number; body: Uint8Array };
+
+/** A Contents stream: header, chunk records, then the chunk directory trailer. */
+export function contentsStream(chunks: ContentsChunk[]): Uint8Array {
+  const HEADER = 0x40;
+  const area = new Bytes();
+  const offsets: number[] = [];
+  for (const chunk of chunks) {
+    offsets.push(HEADER + area.length);
+    area.push(record(chunk.body));
+  }
+  const directory = new Bytes();
+  chunks.forEach((chunk, i) => {
+    directory.push(
+      container(0x00, concat([prop16(0x02, chunk.type), prop(0x04, offsets[i]), prop(0x05, chunk.parent)])),
+    );
+  });
+
+  // The trailer starts with its own length, then the directory block.
+  const trailerOffset = HEADER + area.length;
+  const trailerLength = 6 + directory.length;
+  const body = new Bytes().push(new Uint8Array(HEADER)).push(area.bytes());
+  body.setU32(0x1a, trailerOffset);
+  body.u32(trailerLength).push(sizedBlock(0x00, 0x90, directory.bytes()));
+  return body.bytes();
+}
+
 const SECTOR = 512;
 const END_OF_CHAIN = 0xfffffffe;
 const FREE_SECT = 0xffffffff;
