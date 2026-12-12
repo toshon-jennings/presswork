@@ -1,19 +1,15 @@
 import { useSyncExternalStore } from "react";
+import { bootTheme, isTheme, THEME_ATTRIBUTE, THEME_STORAGE_KEY, type Theme } from "./themeBoot";
 
-export type Theme = "light" | "dark";
+export type { Theme };
 
-const STORAGE_KEY = "presswork.theme.v1";
 const listeners = new Set<() => void>();
 let theme: Theme | null = null;
 
-function prefersDark(): boolean {
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-}
-
 function storedTheme(): Theme | null {
   try {
-    const value = localStorage.getItem(STORAGE_KEY);
-    return value === "dark" || value === "light" ? value : null;
+    const value = localStorage.getItem(THEME_STORAGE_KEY);
+    return isTheme(value) ? value : null;
   } catch {
     return null;
   }
@@ -21,10 +17,10 @@ function storedTheme(): Theme | null {
 
 function setTheme(next: Theme, persist: boolean) {
   theme = next;
-  document.documentElement.dataset.theme = next;
+  document.documentElement.dataset[THEME_ATTRIBUTE] = next;
   if (persist) {
     try {
-      localStorage.setItem(STORAGE_KEY, next);
+      localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
       // A blocked storage must not stop the toggle from working.
     }
@@ -35,8 +31,8 @@ function setTheme(next: Theme, persist: boolean) {
 /** The theme in use. index.html sets the attribute before the first paint. */
 export function currentTheme(): Theme {
   if (!theme) {
-    const attribute = document.documentElement.dataset.theme;
-    theme = attribute === "dark" || attribute === "light" ? attribute : storedTheme() ?? (prefersDark() ? "dark" : "light");
+    const attribute = document.documentElement.dataset[THEME_ATTRIBUTE];
+    theme = isTheme(attribute) ? attribute : bootTheme(THEME_STORAGE_KEY);
   }
   return theme;
 }
@@ -48,8 +44,8 @@ export function toggleTheme() {
 /** A change in one tab should reach the others, which cache the theme. */
 export function watchStoredTheme() {
   window.addEventListener("storage", (event) => {
-    if (event.key !== STORAGE_KEY) return;
-    const next = event.newValue === "dark" || event.newValue === "light" ? event.newValue : null;
+    if (event.key !== THEME_STORAGE_KEY) return;
+    const next = isTheme(event.newValue) ? event.newValue : null;
     if (next && next !== currentTheme()) setTheme(next, false);
   });
 }
