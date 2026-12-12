@@ -1,6 +1,7 @@
 import { parseRichText, type TextRun } from "../model/html";
-import type { Doc, FillStyle, Page, ShapeObject, TextObject } from "../model/types";
+import type { Doc, FillStyle, Page, ShapeObject, TableObject, TextObject } from "../model/types";
 import { hexToRgba } from "../model/render";
+import { cellObjects, placedCells } from "../format/tableLayout";
 import {
   fitText,
   justifyExtra,
@@ -237,6 +238,48 @@ function drawTextBlock(ctx: CanvasRenderingContext2D, obj: TextObject): void {
   ctx.restore();
 }
 
+/** A table's box, then each cell's text clipped to its own rectangle. */
+function drawTableObject(ctx: CanvasRenderingContext2D, obj: TableObject): void {
+  ctx.save();
+  const cx = obj.x + obj.w / 2;
+  const cy = obj.y + obj.h / 2;
+  if (obj.rotation) {
+    ctx.translate(cx, cy);
+    ctx.rotate((obj.rotation * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+  }
+  ctx.globalAlpha = obj.opacity;
+  if (obj.shadow.enabled) {
+    ctx.shadowColor = hexToRgba(obj.shadow.color, obj.shadow.opacity);
+    ctx.shadowBlur = obj.shadow.blur;
+    ctx.shadowOffsetX = obj.shadow.dx;
+    ctx.shadowOffsetY = obj.shadow.dy;
+  }
+  if (obj.fill.type !== "none" || obj.stroke.enabled) {
+    roundedRectPath(ctx, obj.x, obj.y, obj.w, obj.h, obj.radius);
+    if (obj.fill.type !== "none") {
+      ctx.fillStyle = gradientFor(ctx, obj.fill, obj.w, obj.h);
+      ctx.fill();
+    }
+    if (obj.stroke.enabled) {
+      ctx.strokeStyle = obj.stroke.color;
+      applyStroke(ctx, obj.stroke.width, obj.stroke.dash);
+      ctx.stroke();
+    }
+  }
+  ctx.shadowColor = "transparent";
+  const cells = cellObjects(obj);
+  for (const spot of placedCells(obj)) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(spot.x, spot.y, spot.w, spot.h);
+    ctx.clip();
+    drawTextBlock(ctx, cells[spot.index]);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawImageCover(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -319,6 +362,11 @@ export async function exportPagePng(doc: Doc, pageIndex: number, requestedScale 
         ctx.stroke();
       }
       ctx.restore();
+      continue;
+    }
+
+    if (obj.kind === "table") {
+      drawTableObject(ctx, obj);
       continue;
     }
 

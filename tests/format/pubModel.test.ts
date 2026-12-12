@@ -19,6 +19,7 @@ function emptyModel(warnings: string[]): PubModel {
       pages: new Map(),
       shapeInfos: new Map(),
       paletteColors: [],
+      cells: new Map(),
     },
     quill: { texts: new Map(), fonts: [], textColors: [], defaultCharStyles: [], defaultParaStyles: [] },
     escher: { shapes: new Map(), topLevel: [], delayIndices: [] },

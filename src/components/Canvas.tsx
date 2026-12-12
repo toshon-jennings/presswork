@@ -328,6 +328,20 @@ export function Canvas({ api, onImageDropped }: CanvasProps) {
     [api, finishEditing],
   );
 
+  const handleTableCellChange = useCallback(
+    (id: string, index: number, html: string) => {
+      // The whole editing session is one undo step, recorded when it ends.
+      api.updateObject(
+        id,
+        (obj) => {
+          if (obj.kind === "table" && obj.cells[index]) obj.cells[index].html = html;
+        },
+        { history: false },
+      );
+    },
+    [api],
+  );
+
   const handleTextFocus = useCallback(() => {
     if (!editBeforeRef.current && doc) editBeforeRef.current = cloneDoc(doc);
   }, [doc]);
@@ -336,7 +350,7 @@ export function Canvas({ api, onImageDropped }: CanvasProps) {
     (id: string) => {
       const obj = page?.objects.find((o) => o.id === id);
       if (!obj) return;
-      if (obj.kind === "text") {
+      if (obj.kind === "text" || obj.kind === "table") {
         if (!editBeforeRef.current && doc) editBeforeRef.current = cloneDoc(doc);
         api.setSelection([id]);
         api.setEditingId(id);
@@ -416,6 +430,7 @@ export function Canvas({ api, onImageDropped }: CanvasProps) {
                   interactive
                   showMargins={view.guides}
                   onTextChange={handleTextChange}
+                  onTableCellChange={handleTableCellChange}
                   onTextFocus={handleTextFocus}
                   onTextBlur={finishEditing}
                   onObjectDoubleClick={handleObjectDoubleClick}

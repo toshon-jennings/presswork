@@ -1,3 +1,4 @@
+import { DEFAULT_TEXT_STYLE } from "../model/types";
 import type { Doc } from "../model/types";
 
 export const PROJECT_EXTENSION = "presswork";
@@ -69,7 +70,7 @@ export function normalizeDoc(doc: Doc): Doc {
 
 function isObject(value: unknown): boolean {
   const v = value as { id?: unknown; kind?: unknown; x?: unknown; y?: unknown; w?: unknown; h?: unknown };
-  return Boolean(v && typeof v.id === "string" && ["text", "image", "shape"].includes(String(v.kind)) && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.w) && Number.isFinite(v.h));
+  return Boolean(v && typeof v.id === "string" && ["text", "image", "shape", "table"].includes(String(v.kind)) && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.w) && Number.isFinite(v.h));
 }
 
 function normalizeObject(value: unknown): Doc["pages"][number]["objects"][number] {
@@ -78,7 +79,7 @@ function normalizeObject(value: unknown): Doc["pages"][number]["objects"][number
   // zero-width (vertical); clamping it to 1 would change the file on reopen.
   const isLine = obj.kind === "shape" && obj.shape === "line";
   const minSide = isLine ? 0 : 1;
-  return {
+  const normalized = {
     ...obj,
     w: Math.max(minSide, obj.w),
     h: Math.max(minSide, obj.h),
@@ -86,6 +87,46 @@ function normalizeObject(value: unknown): Doc["pages"][number]["objects"][number
     opacity: Number.isFinite(obj.opacity) ? Math.max(0, Math.min(1, obj.opacity)) : 1,
     locked: Boolean(obj.locked),
   } as Doc["pages"][number]["objects"][number];
+  if (normalized.kind === "table") normalizeTable(normalized);
+  return normalized;
+}
+
+/**
+ * A table with no grid or no cells would break every renderer, so a damaged
+ * one comes back as the smallest valid table instead of throwing.
+ */
+function normalizeTable(table: Extract<Doc["pages"][number]["objects"][number], { kind: "table" }>): void {
+  const columns = Array.isArray(table.columns)
+    ? table.columns.filter((value) => Number.isFinite(value) && value > 0)
+    : [];
+  const rows = Array.isArray(table.rows)
+    ? table.rows.filter((value) => Number.isFinite(value) && value > 0)
+    : [];
+  table.columns = columns.length ? columns : [table.w];
+  table.rows = rows.length ? rows : [table.h];
+  const cells = Array.isArray(table.cells) ? table.cells : [];
+  table.cells = cells
+    .filter((cell) => cell && typeof cell.html === "string")
+    .map((cell) => ({
+      ...cell,
+      row: Number.isFinite(cell.row) ? Math.max(0, cell.row) : 0,
+      col: Number.isFinite(cell.col) ? Math.max(0, cell.col) : 0,
+      rowSpan: Math.max(1, cell.rowSpan || 1),
+      colSpan: Math.max(1, cell.colSpan || 1),
+      style: { ...DEFAULT_TEXT_STYLE, ...(cell.style ?? {}) },
+    }));
+  if (!table.cells.length) {
+    table.cells = [
+      {
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+        html: "",
+        style: { ...DEFAULT_TEXT_STYLE },
+      },
+    ];
+  }
 }
 
 function clamp(value: number, min: number, max: number, fallback: number): number {

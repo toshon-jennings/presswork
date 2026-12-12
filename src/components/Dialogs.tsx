@@ -121,6 +121,15 @@ export function PageSetupDialog({ api, onClose }: { api: EditorApi; onClose: () 
               obj.style.letterSpacing *= fontScale;
               obj.style.columnGap = Math.max(0, obj.style.columnGap * fontScale);
             }
+            if (obj.kind === "table") {
+              obj.columns = obj.columns.map((value) => value * sx);
+              obj.rows = obj.rows.map((value) => value * sy);
+              for (const cell of obj.cells) {
+                cell.html = scaleHtmlLengths(cell.html, fontScale);
+                cell.style.fontSize = Math.max(4, cell.style.fontSize * fontScale);
+                cell.style.padding = Math.max(0, cell.style.padding * fontScale);
+              }
+            }
             if (obj.stroke.enabled) obj.stroke.width *= fontScale;
             if (obj.kind !== "image") obj.radius *= fontScale;
           }

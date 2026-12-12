@@ -12,10 +12,20 @@
  */
 
 import { bytesToBase64, readCfb, u32 } from "../cfb";
-import { createDoc, createPage, imageObject, shapeObject, solid, stroke, textObject } from "../../model/doc";
-import type { Doc, TextObject } from "../../model/types";
+import {
+  createDoc,
+  createPage,
+  imageObject,
+  shapeObject,
+  solid,
+  stroke,
+  tableObject,
+  textObject,
+} from "../../model/doc";
+import type { Doc, StrokeStyle, TableCell, TableObject, TextObject } from "../../model/types";
 import { escapeHtml, parseRichText } from "../../model/html";
 import { fitText, metricsContext, objectTextMetrics, setCanvasLetterSpacing } from "../textRender";
+import { cellObjects } from "../tableLayout";
 import {
   DEFAULT_SHADOW,
   DEFAULT_TEXT_STYLE,
@@ -29,8 +39,22 @@ import {
   type TextStyle,
   type VAlign,
 } from "../../model/types";
-import { parseContents, type ContentsResult, type ShapeInfo } from "./contents";
-import { parseQuill, type CharStyle, type ParaStyle, type QuillResult, type Story } from "./quill";
+import {
+  parseContents,
+  type ContentsResult,
+  type ShapeInfo,
+  type TableCellInfo,
+  type TableInfo,
+} from "./contents";
+import {
+  parseQuill,
+  type CharStyle,
+  type ParaStyle,
+  type QuillResult,
+  type Story,
+  type StoryParagraph,
+  type StorySpan,
+} from "./quill";
 import {
   parseEscherDelayStm,
   parseEscherStm,
@@ -52,6 +76,10 @@ const PUBLISHER_SINGLE_LINE_HEIGHT = 1.2;
 const MAX_PAGE_OBJECTS = 1500;
 /** Frames one linked story may flow through; a longer chain is a damaged file. */
 const MAX_LINKED_FRAMES = 200;
+/** Cells one rebuilt table may hold; a larger grid is treated as damage. */
+const MAX_TABLE_CELLS = 2000;
+/** Publisher separates the cells of a table story with this code point. */
+const CELL_SEPARATOR = "\u000f";
 
 export class PubImportError extends Error {}
 
@@ -347,9 +375,11 @@ export function buildDocument(
 
         // Only count what was actually added: a record that throws later must
         // not leave the report claiming a frame or picture that is not there.
-        const countTable = () => {
+        const countTable = (rebuilt = false) => {
           if (!shapeInfo?.isTable) return;
           tables += 1;
+          // A rebuilt table keeps its grid, so only the fallback is a loss.
+          if (rebuilt) return;
           issues.push({
             page: pageNo,
             where,
@@ -382,6 +412,42 @@ export function buildDocument(
 
         const image = esc?.imgIndex != null ? images[esc.imgIndex - 1] : undefined;
         const imageSource = image ? imageToDataUrl(image) : null;
+
+        // A table record describes a grid, so rebuild it as one instead of
+        // letting its story become a single scattered block of text.
+        if (shapeInfo?.isTable && shapeInfo.table) {
+          const table = buildTable({
+            tableInfo: shapeInfo.table,
+            cellsInfo:
+              shapeInfo.table.cellsSeqNum != null
+                ? contents.cells.get(shapeInfo.table.cellsSeqNum)
+                : undefined,
+            shapeInfo,
+            esc,
+            story,
+            quill,
+            palette,
+            fonts,
+            x,
+            y,
+            w,
+            h,
+            rotation,
+            fill,
+            line,
+            shadow,
+          });
+          if (table) {
+            page.objects.push(table);
+            countTable(true);
+            issues.push({
+              page: pageNo,
+              where,
+              detail: `Table rebuilt as a ${table.rows.length} × ${table.columns.length} editable grid with its stored column widths, row heights and cell text. Each cell's fill and rules are separate shape records, so those were not recovered.`,
+            });
+            return;
+          }
+        }
 
         if (storyHtml.trim() && storyHtml.replace(/<[^>]+>/g, "").trim()) {
           const text = buildTextObject({
@@ -574,6 +640,11 @@ export function finishImportOnPage(result: PubImportResult): PubImportResult {
   const { doc, report } = result;
   doc.pages.forEach((page, index) => {
     for (const obj of page.objects) {
+      if (obj.kind === "table") {
+        const note = tableFitIssue(obj, index + 1);
+        if (note) report.issues.push(note);
+        continue;
+      }
       if (obj.kind !== "text" || obj.name !== "Publisher text") continue;
       const issue = fitIssue(obj, index + 1);
       if (issue) report.issues.push(issue);
@@ -656,6 +727,157 @@ function textStyleFor(
   };
 }
 
+interface TableBuildArgs {
+  tableInfo: TableInfo;
+  cellsInfo: TableCellInfo[] | undefined;
+  shapeInfo: ShapeInfo;
+  esc: EscherShape | undefined;
+  story: Story | undefined;
+  quill: QuillResult;
+  palette: { r: number; g: number; b: number }[];
+  fonts: Set<string>;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  fill: FillStyle | null;
+  line: StrokeStyle;
+  shadow: typeof DEFAULT_SHADOW;
+}
+
+/**
+ * Rebuilds a Publisher 2k2 table as a real table object: the stored grid, the
+ * cell text in reading order, and each cell's own margins and base type. It
+ * returns null when the grid or the cell text cannot be recovered, so the
+ * caller keeps the old flattened-text fallback and reports it.
+ */
+function buildTable(args: TableBuildArgs): TableObject | null {
+  const { tableInfo, cellsInfo, story } = args;
+  if (!story) return null;
+  const columns = Math.max(1, Math.min(64, Math.round(tableInfo.columns) || 1));
+  const rows = Math.max(1, Math.min(1024, Math.round(tableInfo.rows) || 1));
+  if (columns * rows > MAX_TABLE_CELLS) return null;
+
+  const records = cellsInfo && cellsInfo.length ? cellsInfo : uniformCells(rows, columns);
+  const grid = records.filter((cell) => cell.row < rows && cell.col < columns);
+  if (!grid.length || grid.length > MAX_TABLE_CELLS) return null;
+
+  const texts = cellTexts(story, splitCellParagraphs(story), grid.length);
+  if (!texts) return null;
+
+  const base = textStyleFor(args.shapeInfo, args.esc, story, args.quill, args.palette, args.fonts);
+  const cells: TableCell[] = grid.map((cell, index) => {
+    const margins = cell.marginsEmu;
+    // The model has one padding value, so the cell's side margins become one.
+    const padding = margins
+      ? clampPadding((margins.left + margins.top) / 2 / EMU_PER_POINT)
+      : clampPadding(base.padding);
+    return {
+      row: cell.row,
+      col: cell.col,
+      rowSpan: Math.min(rows - cell.row, Math.max(1, cell.lastRow - cell.row + 1)),
+      colSpan: Math.min(columns - cell.col, Math.max(1, cell.lastCol - cell.col + 1)),
+      html: storyToHtml(
+        { paragraphs: texts[index] ?? [], blockIndex: story.blockIndex },
+        args.quill,
+        args.palette,
+        args.fonts,
+      ),
+      style: { ...base, padding, columns: 1, columnGap: 0, valign: "top" },
+    };
+  });
+
+  const widths =
+    tableInfo.columnSizesEmu.length === columns
+      ? tableInfo.columnSizesEmu.map((value) => value / EMU_PER_POINT)
+      : Array.from({ length: columns }, () => args.w / columns);
+  const heights =
+    tableInfo.rowSizesEmu.length === rows
+      ? tableInfo.rowSizesEmu.map((value) => value / EMU_PER_POINT)
+      : Array.from({ length: rows }, () => args.h / rows);
+
+  return tableObject({
+    x: args.x,
+    y: args.y,
+    w: args.w,
+    h: args.h,
+    rotation: args.rotation,
+    name: "Publisher table",
+    columns: widths.map((value) => (value > 0.1 ? value : args.w / columns)),
+    rows: heights.map((value) => (value > 0.1 ? value : args.h / rows)),
+    cells,
+    fill: args.fill ?? { ...NO_FILL },
+    stroke: args.line,
+    shadow: args.shadow,
+  });
+}
+
+function clampPadding(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.min(36, value);
+}
+
+function uniformCells(rows: number, columns: number): TableCellInfo[] {
+  const cells: TableCellInfo[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      cells.push({ row, col, lastRow: row, lastCol: col, marginsEmu: null });
+    }
+  }
+  return cells;
+}
+
+/**
+ * A table's cells are one story, separated by 0x0F. Each group of paragraphs
+ * between two separators is one cell, in reading order, and a merged cell
+ * appears once. The story usually ends with one separator and an empty cell.
+ */
+function splitCellParagraphs(story: Story): StoryParagraph[][] {
+  const groups: StoryParagraph[][] = [];
+  let current: StoryParagraph[] = [];
+  const close = () => {
+    groups.push(current);
+    current = [];
+  };
+  for (const para of story.paragraphs) {
+    let spans: StorySpan[] = [];
+    for (const span of para.spans) {
+      const pieces = span.text.split(CELL_SEPARATOR);
+      for (let i = 0; i < pieces.length; i++) {
+        if (i > 0) {
+          if (spans.length) current.push({ spans, style: para.style });
+          spans = [];
+          close();
+        }
+        if (pieces[i]) spans.push({ ...span, text: pieces[i] });
+      }
+    }
+    if (spans.length) current.push({ spans, style: para.style });
+  }
+  if (current.length) groups.push(current);
+  return groups;
+}
+
+function isEmptyGroup(group: StoryParagraph[]): boolean {
+  return group.every((para) => para.spans.every((span) => !span.text.trim()));
+}
+
+/** Pairs each cell with its paragraphs, or gives up so the caller can fall back. */
+function cellTexts(
+  story: Story,
+  groups: StoryParagraph[][],
+  count: number,
+): StoryParagraph[][] | null {
+  if (groups.length === count) return groups;
+  if (groups.length > count && groups.slice(count).every(isEmptyGroup)) {
+    return groups.slice(0, count);
+  }
+  // A story with no separators still reads correctly one paragraph per cell.
+  if (story.paragraphs.length === count) return story.paragraphs.map((para) => [para]);
+  return null;
+}
+
 function storyToHtml(
   story: Story,
   quill: QuillResult,
@@ -671,7 +893,7 @@ function storyToHtml(
     const runs: string[] = [];
     for (const span of para.spans) {
       const style = { ...defaultChar, ...span.style };
-      const text = span.text.replace(/\r/g, "").replace(/\n+$/g, "");
+      const text = span.text.replace(/\r/g, "").replace(/\n+$/g, "").replace(/\u000f/g, "");
       if (!text) continue;
       const family = cleanFontName(style.fontIndex != null ? quill.fonts[style.fontIndex] : undefined);
       if (family) fonts.add(family);
@@ -948,6 +1170,36 @@ function fitIssue(obj: TextObject, pageNo: number): PubIssue | null {
     detail: fit.clipped
       ? `Text still needs ${Math.ceil(fit.needed)} pt at ${Math.round(fit.scale * 100)}% of its set size; the frame holds ${Math.floor(fit.available)} pt, so the rest is clipped.`
       : `Text was shrunk to ${Math.round(fit.scale * 100)}% of its set size to fit the frame.`,
+  };
+}
+
+/**
+ * Cells run through the same shrink-to-fit as a frame, so a cell that shrinks
+ * or clips must reach the report too. One note per table keeps it readable.
+ */
+function tableFitIssue(obj: TableObject, pageNo: number): PubIssue | null {
+  let shrunk = 0;
+  let clipped = 0;
+  let smallest = 1;
+  for (const cell of cellObjects(obj)) {
+    const fit = textFit(cell);
+    if (!fit) continue;
+    if (fit.clipped) clipped += 1;
+    else if (fit.scale < 0.98) shrunk += 1;
+    if (fit.scale < smallest) smallest = fit.scale;
+  }
+  if (!shrunk && !clipped) return null;
+  const parts: string[] = [];
+  if (shrunk) {
+    parts.push(
+      `${shrunk} of ${obj.cells.length} cells were shrunk to fit, down to ${Math.round(smallest * 100)}% of the set size`,
+    );
+  }
+  if (clipped) parts.push(`${clipped} still clip their text`);
+  return {
+    page: pageNo,
+    where: frameLocation(obj.x, obj.y, obj.w, obj.h),
+    detail: `Table text: ${parts.join("; ")}.`,
   };
 }
 
@@ -1259,7 +1511,8 @@ function resolveFlowParagraphs(
     const runs: FlowRun[] = [];
     for (const span of para.spans) {
       const style = { ...defaultChar, ...span.style };
-      const text = span.text.replace(/\r/g, "").replace(/\n+$/g, "");
+      // A cell separator must never reach ordinary flowed text.
+      const text = span.text.replace(/\r/g, "").replace(/\n+$/g, "").replace(/\u000f/g, "");
       if (!text) continue;
       const fontName = cleanFontName(style.fontIndex != null ? quill.fonts[style.fontIndex] : undefined);
       if (fontName) fonts.add(fontName);

@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import { parseRichText, type TextRun } from "../model/html";
-import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TextObject } from "../model/types";
+import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TableObject, TextObject } from "../model/types";
+import { cellObjects, placedCells } from "../format/tableLayout";
 import {
   fitText,
   justifyExtra,
@@ -371,6 +372,31 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
   }
 }
 
+/** A table's box, then each cell drawn as a clipped text frame. */
+function drawTableObject(doc: jsPDF, obj: TableObject, ctx: CanvasRenderingContext2D): void {
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: obj.opacity }));
+  } catch {
+    // ignore
+  }
+  const filled = obj.fill.type !== "none";
+  if (filled || obj.stroke.enabled) {
+    const style = filled && obj.stroke.enabled ? "FD" : filled ? "F" : "S";
+    const color = parseColor(filled ? gradientAverage(obj.fill) : "#ffffff");
+    doc.setFillColor(color[0], color[1], color[2]);
+    drawStroke(doc, obj.stroke);
+    const radius = Math.max(0, Math.min(obj.radius, Math.min(obj.w, obj.h) / 2));
+    doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, style);
+  }
+  const cells = cellObjects(obj);
+  for (const spot of placedCells(obj)) drawTextObject(doc, cells[spot.index], ctx);
+  try {
+    doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: 1 }));
+  } catch {
+    // ignore
+  }
+}
+
 /** The same ten percentages the editor's CSS clip-path uses. */
 const STAR_POINTS: Array<[number, number]> = [
   [50, 0],
@@ -549,6 +575,7 @@ export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promi
     for (const obj of page.objects) {
       if (obj.kind === "shape") drawShapeObject(pdf, obj);
       else if (obj.kind === "image") await drawImageObject(pdf, obj);
+      else if (obj.kind === "table") drawTableObject(pdf, obj, ctx);
       else if (obj.kind === "text") drawTextObject(pdf, obj, ctx);
     }
     options.onProgress?.(index + 1, total);
@@ -566,6 +593,7 @@ export function exportPdfNow(doc: Doc): Blob {
     if (index > 0) pdf.addPage([doc.pageW, doc.pageH], orientation);
     for (const obj of page.objects) {
       if (obj.kind === "shape") drawShapeObject(pdf, obj);
+      else if (obj.kind === "table" && ctx) drawTableObject(pdf, obj, ctx);
       else if (obj.kind === "text" && ctx) drawTextObject(pdf, obj, ctx);
     }
   });

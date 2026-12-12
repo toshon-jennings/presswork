@@ -246,7 +246,9 @@ export function parseQuill(bytes: Uint8Array): QuillResult {
 function sanitize(text: string): string {
   return text
     .replace(/\u0000/g, "")
-    .replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+    // 0x0F separates the cells of a table story, so it must survive: the
+    // importer uses it to give each cell its own text.
+    .replace(/[\u0001-\u0008\u000b\u000c\u000e\u000f-\u001f]/g, "")
     .replace(/\r/g, "\n");
 }
 

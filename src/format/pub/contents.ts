@@ -33,6 +33,29 @@ export interface ContentChunk {
   parentSeqNum: number;
 }
 
+/** One cell of a Publisher 2k2 table: its grid rectangle and text margins. */
+export interface TableCellInfo {
+  /** Zero-based grid row and column of the cell's top-left corner. */
+  row: number;
+  col: number;
+  /** Zero-based grid row and column of the cell's bottom-right corner. */
+  lastRow: number;
+  lastCol: number;
+  marginsEmu: { left: number; top: number; right: number; bottom: number } | null;
+}
+
+/** The table record (Contents chunk type 0x10) for a Publisher 2002+ file. */
+export interface TableInfo {
+  rows: number;
+  columns: number;
+  /** Sequence number of the CELLS chunk that lists the cells, when the file has one. */
+  cellsSeqNum: number | null;
+  /** Column widths, in EMU, in grid order. */
+  columnSizesEmu: number[];
+  /** Row heights, in EMU, in grid order. */
+  rowSizesEmu: number[];
+}
+
 export interface ShapeInfo {
   seqNum: number;
   parentSeqNum: number;
@@ -45,7 +68,7 @@ export interface ShapeInfo {
   valign: number | null;
   borderImageId: number | null;
   cropType: number | null;
-  table: null;
+  table: TableInfo | null;
 }
 
 export interface PageInfo {
@@ -70,6 +93,8 @@ export interface ContentsResult {
   pages: Map<number, PageInfo>;
   shapeInfos: Map<number, ShapeInfo>;
   paletteColors: Rgb[];
+  /** Cell lists, keyed by the sequence number of their CELLS chunk. */
+  cells: Map<number, TableCellInfo[]>;
 }
 
 export function parseContents(bytes: Uint8Array): ContentsResult {
@@ -81,6 +106,7 @@ export function parseContents(bytes: Uint8Array): ContentsResult {
     pages: new Map(),
     shapeInfos: new Map(),
     paletteColors: [],
+    cells: new Map(),
   };
   if (bytes.length < 0x40) return result;
 
@@ -157,6 +183,16 @@ export function parseContents(bytes: Uint8Array): ContentsResult {
       chunk.type === ChunkType.TABLE
     ) {
       parseShapeChunk(r, chunk, result);
+    }
+  }
+  for (const chunk of chunks) {
+    if (chunk.type !== ChunkType.CELLS) continue;
+    assertChunkFits(r, chunk);
+    r.seek(chunk.offset);
+    try {
+      result.cells.set(chunk.seqNum, parseCellsChunk(r, chunk));
+    } catch {
+      // A malformed cell list costs that table's grid, not the import.
     }
   }
   for (const chunk of chunks) {
@@ -299,6 +335,16 @@ function parseShapeChunk(r: BinReader, chunk: ContentChunk, result: ContentsResu
     cropType: null,
     table: null,
   };
+  // A table record keeps its grid in blocks 0x66–0x6d.
+  const table: TableInfo = {
+    rows: 0,
+    columns: 0,
+    cellsSeqNum: null,
+    columnSizesEmu: [],
+    rowSizesEmu: [],
+  };
+  const gridSizes: number[] = [];
+
   let guard = 0;
   while (r.stillReading(end) && guard++ < 5000) {
     const info = parseBlock(r, true);
@@ -321,11 +367,128 @@ function parseShapeChunk(r: BinReader, chunk: ContentChunk, result: ContentsResu
       case 0xb7:
         if (info.data !== 0) shape.cropType = info.data;
         break;
+      case 0x66:
+        table.rows = info.data;
+        break;
+      case 0x67:
+        table.columns = info.data;
+        break;
+      case 0x6b:
+        if (info.data > 0) table.cellsSeqNum = info.data;
+        break;
+      case 0x6d: {
+        // parseBlock skipped the payload, so read it from its own start.
+        const limit = Math.min(end, info.dataOffset + info.dataLength);
+        r.seek(Math.min(limit, info.dataOffset + 4));
+        readGridSizes(r, limit, gridSizes);
+        break;
+      }
       default:
         break;
     }
   }
+
+  if (shape.isTable && (table.rows > 0 || table.columns > 0)) {
+    // Columns come first in the size list, then the rows.
+    const columns = Math.max(0, table.columns);
+    table.columnSizesEmu = gridSizes.slice(0, columns);
+    table.rowSizesEmu = gridSizes.slice(columns);
+    shape.table = table;
+  }
   result.shapeInfos.set(chunk.seqNum, shape);
+}
+
+/**
+ * The table record's 0x6d block lists one `{0x01 end, 0x02 size}` record per
+ * column and then per row. Only the sizes are needed: the importer scales them
+ * to the table's own frame, so a wrong unit would change nothing.
+ */
+function readGridSizes(r: BinReader, limit: number, out: number[]): void {
+  let guard = 0;
+  while (r.stillReading(limit) && guard++ < 2000) {
+    const block = parseBlock(r);
+    if (block.type === BlockType.GENERAL_CONTAINER) {
+      const entryEnd = Math.min(limit, block.dataOffset + block.dataLength);
+      let size: number | null = null;
+      let innerGuard = 0;
+      while (r.stillReading(entryEnd) && innerGuard++ < 20) {
+        const sub = parseBlock(r, true);
+        if (sub.id === 0x02) size = sub.data;
+      }
+      if (size !== null && size > 0 && out.length < 2000) out.push(size);
+      r.seek(entryEnd);
+    } else if (block.id === 0x02) {
+      if (block.data > 0 && out.length < 2000) out.push(block.data);
+      skipBlock(r, block);
+    } else {
+      skipBlock(r, block);
+    }
+  }
+  r.seek(limit);
+}
+
+/**
+ * A CELLS chunk (type 0x63) holds one record per cell, in reading order, with
+ * the cell's grid corners and its text margins. A merged cell appears once and
+ * spans several grid squares.
+ */
+function parseCellsChunk(r: BinReader, chunk: ContentChunk): TableCellInfo[] {
+  const length = r.u32();
+  const end = Math.min(r.length, chunk.offset + length);
+  const cells: TableCellInfo[] = [];
+  let guard = 0;
+  while (r.stillReading(end) && guard++ < 500) {
+    const block = parseBlock(r);
+    if (block.type === BlockType.GENERAL_CONTAINER) {
+      const payloadEnd = Math.min(end, block.dataOffset + block.dataLength);
+      // The cells hang off the array block, id 0x02.
+      if (block.id === 0x02) readCellRecords(r, payloadEnd, cells);
+      r.seek(payloadEnd);
+    } else {
+      skipBlock(r, block);
+    }
+  }
+  return cells;
+}
+
+function readCellRecords(r: BinReader, limit: number, out: TableCellInfo[]): void {
+  let guard = 0;
+  while (r.stillReading(limit) && guard++ < 5000) {
+    const entry = parseBlock(r);
+    if (entry.type !== BlockType.GENERAL_CONTAINER) {
+      skipBlock(r, entry);
+      continue;
+    }
+    const entryEnd = Math.min(limit, entry.dataOffset + entry.dataLength);
+    const values = new Map<number, number>();
+    let innerGuard = 0;
+    while (r.stillReading(entryEnd) && innerGuard++ < 100) {
+      const sub = parseBlock(r, true);
+      if (sub.id >= 0x01 && sub.id <= 0x04) values.set(sub.id, sub.data);
+      else if (sub.id >= 0x0a && sub.id <= 0x0d) values.set(sub.id, sub.data);
+    }
+    const row = values.get(0x01) ?? 0;
+    const col = values.get(0x03) ?? 0;
+    const margins = [0x0a, 0x0b, 0x0c, 0x0d].some((id) => values.has(id))
+      ? {
+          left: values.get(0x0a) ?? 0,
+          top: values.get(0x0b) ?? 0,
+          right: values.get(0x0c) ?? 0,
+          bottom: values.get(0x0d) ?? 0,
+        }
+      : null;
+    if (out.length < 5000) {
+      out.push({
+        row,
+        col,
+        lastRow: Math.max(row, values.get(0x02) ?? row),
+        lastCol: Math.max(col, values.get(0x04) ?? col),
+        marginsEmu: margins,
+      });
+    }
+    r.seek(entryEnd);
+  }
+  r.seek(limit);
 }
 
 function parsePaletteChunk(r: BinReader, chunk: ContentChunk, result: ContentsResult): void {

@@ -93,7 +93,33 @@ export interface ShapeObject extends ObjectBase {
   label: string;
 }
 
-export type SceneObject = TextObject | ImageObject | ShapeObject;
+/** One cell of a table: a grid rectangle, its text and its own type style. */
+export interface TableCell {
+  /** Zero-based grid row and column of the cell's top-left corner. */
+  row: number;
+  col: number;
+  rowSpan: number;
+  colSpan: number;
+  html: string;
+  style: TextStyle;
+}
+
+/**
+ * A real table: column widths, row heights and per-cell text, not text that
+ * happens to line up. The cell widths and heights are the sizes stored in the
+ * file; a renderer scales them to the object's frame.
+ */
+export interface TableObject extends ObjectBase {
+  kind: "table";
+  columns: number[];
+  rows: number[];
+  cells: TableCell[];
+  fill: FillStyle;
+  stroke: StrokeStyle;
+  radius: number;
+}
+
+export type SceneObject = TextObject | ImageObject | ShapeObject | TableObject;
 
 export interface Page {
   id: string;

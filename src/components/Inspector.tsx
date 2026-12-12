@@ -100,7 +100,7 @@ export function Inspector({ api, onPageSetup }: { api: EditorApi; onPageSetup: (
             </span>
             <div>
               <strong>{count > 1 ? `${count} selected objects` : first.name}</strong>
-              <span>{first.kind === "text" ? "Text frame" : first.kind === "image" ? "Picture" : `${shapeLabel(first.shape)}`}</span>
+              <span>{objectType(first)}</span>
             </div>
             <div className="summary-actions">
               <button type="button" title="Duplicate" onClick={api.duplicateSelection}>
@@ -446,6 +446,14 @@ function objectLabel(obj: SceneObject | undefined): string {
   if (!obj) return "Format";
   if (obj.kind === "text") return "Text";
   if (obj.kind === "image") return "Picture";
+  if (obj.kind === "table") return "Table";
+  return shapeLabel(obj.shape);
+}
+
+function objectType(obj: SceneObject): string {
+  if (obj.kind === "text") return "Text frame";
+  if (obj.kind === "image") return "Picture";
+  if (obj.kind === "table") return `${obj.rows.length} × ${obj.columns.length} table`;
   return shapeLabel(obj.shape);
 }
 

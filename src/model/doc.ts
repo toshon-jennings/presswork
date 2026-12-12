@@ -12,6 +12,8 @@ import {
   type ShapeKind,
   type ShapeObject,
   type StrokeStyle,
+  type TableCell,
+  type TableObject,
   type TextObject,
 } from "./types";
 
@@ -63,11 +65,13 @@ export function textObject(partial: Partial<TextObject> & { html?: string }): Te
     locked: false,
     shadow: { ...DEFAULT_SHADOW },
     html: partial.html ?? "<p>Type something</p>",
-    style,
     fill: { ...NO_FILL },
     stroke: { ...NO_STROKE },
     radius: 0,
     ...partial,
+    // Always a complete style: a partial or missing one must not drop the
+    // defaults that every renderer reads.
+    style: { ...style, ...(partial.style ?? {}) },
   };
 }
 
@@ -89,6 +93,28 @@ export function shapeObject(partial: Partial<ShapeObject> & { shape?: ShapeKind 
     stroke: partial.stroke ?? { ...NO_STROKE },
     radius: 12,
     label: "",
+    ...partial,
+  };
+}
+
+export function tableObject(
+  partial: Partial<TableObject> & { columns: number[]; rows: number[]; cells: TableCell[] },
+): TableObject {
+  return {
+    id: uid("tb"),
+    kind: "table",
+    name: partial.name ?? "Table",
+    x: 60,
+    y: 60,
+    w: 300,
+    h: 120,
+    rotation: 0,
+    opacity: 1,
+    locked: false,
+    shadow: { ...DEFAULT_SHADOW },
+    fill: { ...NO_FILL },
+    stroke: { ...NO_STROKE },
+    radius: 0,
     ...partial,
   };
 }
