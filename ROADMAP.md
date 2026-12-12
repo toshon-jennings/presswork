@@ -1,6 +1,6 @@
 # Presswork roadmap
 
-_Last updated: 5 December 2026._
+_Last updated: 12 December 2026._
 
 Presswork's editor and exports are usable. The open question is **import fidelity**: whether a real Publisher document from someone else's machine opens with its layout, text, pictures and fonts intact. This roadmap is ordered by how much each step increases trust in that answer.
 
@@ -10,7 +10,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 | --- | --- |
 | Live app | <https://toshon-jennings.github.io/presswork/> |
 | Repository | <https://github.com/toshon-jennings/presswork> |
-| Canonical working copy | `~/projects/presswork` |
+| Canonical working copy | `~/projects/dotpub` |
 | Deploy | Push to `main` → GitHub Actions → GitHub Pages |
 | Local development | `bun install && bun run dev` (http://127.0.0.1:5173) |
 | Build | `bun run build` → `dist/` |
@@ -23,12 +23,14 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - `.presswork` save/reopen and Page Setup (size, margins, background, scaled type) verified.
 - Paragraph spacing, line spacing and indents are imported and applied through one layout path shared by the editor, PNG and PDF. Checked on Apache POI's real Publisher files: referenced styles contribute 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents, alongside explicit 1.25× spacing and 3.02 pt space after. The same style index restores each paragraph's named font and size. Imported text with no spacing record now uses 1.2× single spacing instead of the editor's 1.35 default, removing unwanted leading and clipping. Exact-point spacing and space before have not been exercised yet.
 - Both samples were loaded into the editor and checked visually: referenced Gill Sans MT, Rockwell Condensed, Franklin Gothic and Sylfaen sizes reach the DOM, and hanging bullets sit 10.8–13.5 pt outside their text block. Missing fonts substitute and text autofit is still absent, so tight frames can still clip. Linked text frames now flow one story through their frames instead of repeating it.
-- The import report itemises every known loss by page and frame: placeholders for undrawable pictures, flattened tables, master pages, guessed margins, page-limit drops, frame overflow, and requested fonts against those actually installed. Checked on both POI samples (5 and 9 placeholders; 11 and 20 located issues after the linked-frame and empty-page fixes); Copy and Download produce the same text.
+- Master-page background colour and furniture are merged into each page behind its own objects, with shared shape ids built once. Both POI samples have an empty master page, so their page-level headers and page-number frames are unchanged; a synthetic master built from the newsletter's page-number frame appeared on all six pages, exactly once on its original page.
+- The import report itemises every known loss by page and frame: placeholders for undrawable pictures, flattened tables, guessed margins, page-limit drops, frame overflow, and requested fonts against those actually installed. Checked on both POI samples (5 and 9 placeholders; 10 and 19 located issues after the linked-frame, master-page and empty-page work); Copy and Download produce the same text.
 - Production build passes; the GitHub Pages deployment succeeds.
 
 ### Not yet proven
 
 - No committed `.pub` fixture corpus (a handful of Apache POI samples were used for spot checks), and no comparison against Publisher-exported PDFs.
+- No real Publisher file with a non-empty master page has been tested; both POI sample masters are empty, so master merging is verified with a synthetic fixture.
 - No automated test suite.
 - The report names each known loss and where it is, but it cannot recover the content it reports; missing fonts still fall back to a generic sans-serif.
 
@@ -56,7 +58,7 @@ The numbered steps below are ordered by how directly each one builds trust in an
 | 3 | 6. Font honesty, disclosure half (requested vs available, closest family) | S | Substitution is what actually overflows the tight frames in the samples, so name it before shrinking anything. **Disclosure shipped with step 3; closest-family mapping remains.** |
 | 4 | 4a. Merge linked text frames | S–M | Every linked column used to repeat the whole story. **Done 5 Dec 2026**; the remaining tail clipping is text fit, not duplication. |
 | 5 | 2. Page-by-page visual diff harness | M | The acceptance test for everything after it; only worth building once Publisher PDFs exist. |
-| 6 | 5. Merge master pages | M | Biggest remaining structural gap on multi-page documents. |
+| 6 | 5. Merge master pages | M | Biggest remaining structural gap on multi-page documents. **Done 5 Dec 2026**; tested with a synthetic master because both POI sample masters are empty. |
 | 7 | 7. Text fit instead of clipping | M | Invisible data loss; rank rises once the report shows how often, and only after fonts are named. |
 | 8 | 10. Survive a hostile file (worker, guards, reported limits) | M | A frozen tab loses a user faster than a missing font. |
 | 9 | 8. Rebuild tables | L | High visibility, only worth it if the corpus shows tables. |
@@ -117,7 +119,7 @@ Effort is rough: **S** = hours, **M** = 1–3 days, **L** = 1–2 weeks for one 
 
 ### 3. Make every loss visible: itemised report + placeholders — done (5 Dec 2026)
 
-**Status:** the dialog groups every known difference by page and frame: skipped WMF/EMF/TIFF/PICT pictures (each replaced with a labelled placeholder), flattened tables, master pages, guessed margins, objects dropped by the page limit, text that overflows its frame, and every requested font with whether it is installed. The report can be copied or downloaded. Checked against `SampleBrochure.pub` and `SampleNewsletter.pub`: 5 and 9 placeholders and 11 and 20 located issues after step 4a and the empty-page fix; the earlier 15/29 and 27/137 counts included blank pages duplicating every shape, and the newsletter's linked columns repeating full stories. The missing-font list names Garamond, Gill Sans MT, Sylfaen, Elephant, Rockwell Condensed and the Franklin Gothic cuts. `document.fonts.check` proved unreliable here (it reports unknown families as available), so availability is measured against the generic fallbacks instead.
+**Status:** the dialog groups every known difference by page and frame: skipped WMF/EMF/TIFF/PICT pictures (each replaced with a labelled placeholder), flattened tables, guessed margins, objects dropped by the page limit, text that overflows its frame, and every requested font with whether it is installed. The report can be copied or downloaded. Checked against `SampleBrochure.pub` and `SampleNewsletter.pub`: 5 and 9 placeholders and 10 and 19 located issues after steps 4a and 5 and the empty-page fix; the earlier 15/29 and 27/137 counts included blank pages duplicating every shape, and the newsletter's linked columns repeating full stories. The missing-font list names Garamond, Gill Sans MT, Sylfaen, Elephant, Rockwell Condensed and the Franklin Gothic cuts. `document.fonts.check` proved unreliable here (it reports unknown families as available), so availability is measured against the generic fallbacks instead.
 
 **Why:** the old modal reported counts, a font list truncated at 12 entries, and generic warnings. It could not answer "which logo disappeared?" Silent loss is the fastest way to lose trust.
 
@@ -125,7 +127,7 @@ Effort is rough: **S** = hours, **M** = 1–3 days, **L** = 1–2 weeks for one 
 
 - skipped WMF/EMF/TIFF/PICT pictures, with page and frame position
 - tables flattened to text
-- master pages ignored
+- master-page references that cannot be resolved
 - margins guessed (currently `pageH * 0.07`, `pageW * 0.075`)
 - objects dropped by the 1,500-per-page cap
 - fonts requested versus fonts actually available
@@ -159,15 +161,17 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Touches:** `src/format/pub/index.ts`, `src/format/textRender.ts`.
 
-### 5. Merge master pages — M
+### 5. Merge master pages — done (5 Dec 2026)
 
-**Why:** the importer detects master pages but only warns. Page numbers, rules, headers and logos vanish from every page, so a correct body still looks structurally wrong.
+**Status:** each page now resolves its applied master and gets that master's background and shape list before its own objects, so furniture sits behind page content. A page keeps its own background when it has one; otherwise the master background applies. A shape listed by both master and page is built once. Unresolved master references are reported instead of silently ignored. Both POI samples have an empty master page (zero shape records), so their existing page-level headers and "Page #" frames are unchanged. Verified with a synthetic master built from the newsletter's page-number frame: it appeared on all six pages and only once on its original page. Merged furniture is ordinary editable page objects; there is no linked master layer.
 
-**Work:** merge master-page background and furniture objects into each page at the correct z-order, without duplicating page-specific objects. Preserve editability; consider a "master" layer if the model gains one.
+**Why:** the importer detected master pages but only warned. Page numbers, rules, headers and logos vanished from every page, so a correct body still looked structurally wrong.
 
-**Done when:** page furniture appears on every page of the newsletter fixture and can still be edited or hidden.
+**Work:** resolve each page's applied master, merge its background and furniture at the correct z-order, and de-duplicate objects already present on the page.
 
-**Touches:** `src/format/pub/index.ts`, `src/format/pub/contents.ts`, `src/model/types.ts`.
+**Done when:** master furniture appears on every page, shared objects are not duplicated, and unresolved masters are reported.
+
+**Touches:** `src/format/pub/index.ts`.
 
 ### 6. Make font handling honest — then better — M (L for PDF embedding)
 
@@ -236,9 +240,36 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ## Suggested sequence
 
-`1 → 2 → 5 → 7 → 10 → 8 → 11 → 9` (items 3, 4 and 4a done 4–5 Dec 2026; step 6's disclosure half shipped with 3)
+`1 → 2 → 7 → 10 → 8 → 11 → 9` (items 3, 4, 4a and 5 done 4–5 Dec 2026; step 6's disclosure half shipped with 3)
 
-Step 1 is still waiting on files; the rest can proceed on the POI samples. Use the report's overflow counts to judge whether 5 or 7 matters more before starting either.
+Step 1 is still waiting on files; the rest can proceed on the POI samples. Text fit (7) is the next visible fidelity gap.
+
+## Ranked ideas beyond the fidelity work
+
+These ideas grow from what Presswork already is: an honest layout tool that runs on your own computer and speaks the language of print. **None of them is built.** Sizes use the scale above (**S** = hours, **M** = 1–3 days, **L** = 1–2 weeks).
+
+| # | Idea | Size | Why it ranks here |
+| --- | --- | --- | --- |
+| 1 | Preflight for your own page | S–M | Runs the import report's checks on the document you made, so export can be trusted. That trust is the app's promise. |
+| 2 | Guesses shown on the page | S | The report data already exists. A badge on each guessed or replaced object teaches what the file lost, in place. |
+| 3 | Live fields in text frames | S–M | Publisher had fields. Imported page numbers arrive as dead text today. |
+| 4 | Palette from the document | S | The colour picker already exists. This keeps one document coherent and warns about low contrast. |
+| 5 | Paste from Word with structure | M | The user comes from Microsoft Office and pastes from Word all the time. It extends the import story. |
+| 6 | Fill a template from a spreadsheet | M–L | Publisher's mail merge, the biggest idea here. It needs a text frame that can hold placeholders first. |
+
+**1. Preflight for your own page.** A check before export, as a print shop does it. It lists text that overflows its frame, pictures placed larger than their pixels, colours that will not print, margins and bleed that are too tight, and empty pages. Reuses the report dialog and the overflow check.
+
+**2. Guesses shown on the page.** Put a small badge on each object the importer guessed or replaced: "margins estimated", "picture skipped", "table flattened". Click it to read the reason. Today the user reads a list and then hunts for the object.
+
+**3. Live fields in text frames.** Page number, page count, date and document title as fields. They update per page and on export. Master furniture such as page numbers becomes live again instead of fixed text.
+
+**4. Palette from the document.** Collect the six colours the document uses most, offer them as swatches, and warn when text and background sit too close in tone.
+
+**5. Paste from Word with structure.** Keep headings, bold, lists and paragraphs when text is pasted, and map the styles onto the document. The user brings text from Word; this meets them there.
+
+**6. Fill a template from a spreadsheet.** Load a CSV, map its columns to text frames, preview one page per row, and export one PDF. This is Publisher's mail-merge workflow: price lists, name cards, invitations. The business-card template is one step away.
+
+Two cautions. Preflight cannot say much about print until bleed and crop marks exist (step 11). The spreadsheet fill needs placeholders inside text frames before it is worth starting.
 
 ## Deliberately not next
 
@@ -275,8 +306,8 @@ Step 1 is still waiting on files; the rest can proceed on the POI samples. Use t
 
 ## Picking this up in a new session
 
-1. Open `~/projects/presswork` and run `git pull`.
+1. Open `~/projects/dotpub` and run `git pull`.
 2. Run `bun install && bun run dev`.
-3. Read this file, then `src/format/pub/index.ts`.
+3. Read this file and `docs/handoff.md`, then `src/format/pub/index.ts`.
 4. Ask for the corpus before changing importer behaviour.
 5. Record what a change fixed against a fixture, not against a hand-made sample.
