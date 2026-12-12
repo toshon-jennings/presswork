@@ -37,7 +37,7 @@ No install. No account. No upload.
 - **Pages and layout** — multiple pages, page size and orientation, margins, background colour, guides, zoom to fit.
 - **Rich text** — font family and size, colour, bold/italic/underline, alignment, justification, line height, letter spacing, columns, vertical alignment.
 - **Objects** — text frames, pictures, rectangles, rounded rectangles, ellipses, triangles, diamonds, stars, hexagons, arrows and lines, with fills, gradients, strokes, shadows, rotation and opacity.
-- **Working comfortably** — undo/redo, an inspector for exact values, drag-and-drop opening, starter templates, and an autosaved draft you can resume.
+- **Working comfortably** — undo/redo, an inspector for exact values, drag-and-drop opening, starter templates, an autosaved draft you can resume, and a light or dark interface that follows your system setting. The theme only changes the interface: pages, pictures and their colours are untouched.
 - **Output** — PDF for every page, PNG for the current page, and the editable `.presswork` format with images embedded.
 
 ## Import fidelity

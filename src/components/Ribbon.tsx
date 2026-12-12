@@ -4,6 +4,7 @@ import type { Align, ShapeKind, TextObject, TextStyle } from "../model/types";
 import { FONT_CHOICES } from "../model/types";
 import { Icon, type IconName } from "./Icon";
 import { Toggle } from "./Controls";
+import { ThemeToggle } from "./ThemeToggle";
 import { readImageFile } from "../lib/files";
 import { applyInlineStyle, editorElement, focusEditor, readSelectionFormat } from "../lib/textSelection";
 
@@ -203,6 +204,7 @@ export function Ribbon(props: RibbonProps) {
             <Icon name="redo" size={17} />
           </button>
           <span className="tb-sep" />
+          <ThemeToggle className="tb-icon" />
           <button type="button" className="save-button" onClick={props.onSave} title="Save publication (⌘S)">
             <Icon name="save" size={15} />
             Save

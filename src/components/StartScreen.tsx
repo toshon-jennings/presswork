@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { TEMPLATES } from "../model/doc";
 import type { Doc } from "../model/types";
 import { Icon } from "./Icon";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface StartScreenProps {
   onTemplate: (doc: Doc) => void;
@@ -56,6 +57,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, onRestore }: StartSc
         </div>
         <div className="start-header-links">
           <span className="start-version">Desktop publishing, without the subscription</span>
+          <ThemeToggle className="tb-icon" />
         </div>
       </header>
 
