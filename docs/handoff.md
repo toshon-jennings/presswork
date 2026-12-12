@@ -65,10 +65,12 @@ Goal: catch importer regressions in `bun test`, without a browser or fixtures.
 
 - No Publisher-exported PDF exists, so the diff harness has only produced
   plumbing numbers. The user must send the request in `fixtures/README.md`.
-- The `--self` run exposed a real bug outside this step: the PDF export draws a
-  thin rule around every text frame that the PNG does not. A minimal jsPDF test
-  shows the clip path is stroked as well as used for clipping
-  (`src/export/pdf.ts`, the `doc.roundedRect(...)` + `doc.clip()` block). Not
-  fixed yet; it will affect every exported PDF and inflate diff scores.
+- The PDF export drew a thin rule around every text frame. Fixed on
+  12 December 2026: the clip block in `src/export/pdf.ts` now calls
+  `doc.roundedRect(..., null)`; a `null` style means "do not paint", while any
+  other style strokes the path. The `--self` diff confirms it: 0.00% on the two
+  text-free pages, no frame outlines beside the text, and the highest page fell
+  from 4.19% to 3.16%. The rest of the difference is font substitution and
+  placeholder edges, not rules.
 - A few interface text greys share one token, so some light-mode labels are one
   shade off. Not urgent.

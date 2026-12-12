@@ -297,7 +297,9 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
       doc.saveGraphicsState();
       clipSaved = true;
       const radius = Math.max(0, Math.min(obj.radius, Math.min(obj.w, obj.h) / 2));
-      doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, undefined);
+      // A null style means "do not paint": the path is only used for the clip.
+      // Any other style (undefined included) strokes a frame around the text.
+      doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, null);
       doc.clip();
       // clip() only writes "W"; the path must be consumed for the clip to apply.
       doc.discardPath();
