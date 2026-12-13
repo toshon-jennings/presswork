@@ -12,39 +12,57 @@ import {
   type Window,
 } from "./metafile";
 
+/** The record types of [MS-EMF], as wingdi.h numbers them. */
 const RECORD = {
   HEADER: 1,
   POLYGON: 3,
   POLYLINE: 4,
   POLYLINETO: 6,
+  POLYPOLYLINE: 7,
+  POLYPOLYGON: 8,
   SETWINDOWEXTEX: 9,
   SETWINDOWORGEX: 10,
+  SETVIEWPORTEXTEX: 11,
+  SETVIEWPORTORGEX: 12,
   EOF: 14,
+  SETMAPMODE: 17,
   SETBKMODE: 18,
   SETPOLYFILLMODE: 19,
   SETBKCOLOR: 25,
   MOVETOEX: 27,
-  SAVEDC: 34,
-  RESTOREDC: 35,
+  SAVEDC: 33,
+  RESTOREDC: 34,
   SELECTOBJECT: 37,
   CREATEPEN: 38,
   CREATEBRUSHINDIRECT: 39,
   DELETEOBJECT: 40,
-  ELLIPSE: 44,
-  RECTANGLE: 45,
-  ROUNDRECT: 46,
+  ELLIPSE: 42,
+  RECTANGLE: 43,
+  ROUNDRECT: 44,
   LINETO: 54,
-  EXTCREATEFONTINDIRECTW: 86,
-  EXTTEXTOUTA: 87,
-  EXTTEXTOUTW: 88,
-  POLYBEZIER16: 89,
-  POLYGON16: 90,
-  POLYLINE16: 91,
-  POLYLINETO16: 93,
-  BITBLT: 80,
-  STRETCHBLT: 81,
-  STRETCHDIBITS: 85,
+  BITBLT: 76,
+  STRETCHBLT: 77,
+  STRETCHDIBITS: 81,
+  EXTCREATEFONTINDIRECTW: 82,
+  EXTTEXTOUTA: 83,
+  EXTTEXTOUTW: 84,
+  POLYBEZIER16: 85,
+  POLYGON16: 86,
+  POLYLINE16: 87,
+  POLYLINETO16: 89,
+  POLYPOLYLINE16: 90,
+  POLYPOLYGON16: 91,
 };
+
+/**
+ * Where the records start. The header record is usually 88 bytes, but it can
+ * carry a description and a pixel format, so its own size is the truth.
+ */
+function recordsStart(bytes: Uint8Array): number {
+  if (bytes.length < 8) return 88;
+  const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true);
+  return size >= 88 && size <= bytes.length ? size : 88;
+}
 
 export function looksLikeEmf(bytes: Uint8Array): boolean {
   if (bytes.length < 88) return false;
@@ -62,7 +80,7 @@ export function drawEmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
   const painter = new MetafilePainter(window, size.width, size.height);
   let current = window;
 
-  let at = 88;
+  let at = recordsStart(bytes);
   let guard = 0;
   while (at + 8 <= bytes.length && guard++ < 100000) {
     const type = view.getUint32(at, true);
@@ -106,8 +124,8 @@ export function drawEmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
         break;
       }
       case RECORD.CREATEPEN:
-        // Handle at 8, then LOGPEN: style, width, colour.
-        painter.createPen(i32(20), u32(28), u32(8));
+        // Handle at 8, then LOGPEN: style at 12, width at 16, colour at 24.
+        painter.createPen(i32(16), u32(24), u32(8));
         break;
       case RECORD.CREATEBRUSHINDIRECT:
         // Handle at 8, then LOGBRUSH: style at 12, colour at 16, hatch at 20.
@@ -125,22 +143,38 @@ export function drawEmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
       case RECORD.LINETO:
         painter.lineTo(i32(8), i32(12));
         break;
+      // Every point list follows the same layout: bounds, then the count at 24,
+      // then the points at 28; only the point size tells the records apart.
       case RECORD.POLYGON:
-        painter.polygon(readPoints(view, at + 24, u32(20), 4, length));
+        painter.polygon(readPoints(view, at + 28, u32(24), 4, length));
         break;
       case RECORD.POLYLINE:
-        painter.polyline(readPoints(view, at + 24, u32(20), 4, length));
+        painter.polyline(readPoints(view, at + 28, u32(24), 4, length));
         break;
       case RECORD.POLYLINETO:
-        painter.polyline(readPoints(view, at + 24, u32(20), 4, length));
+        painter.polyline(readPoints(view, at + 28, u32(24), 4, length));
         break;
       case RECORD.POLYGON16:
-        painter.polygon(readPoints(view, at + 24, u32(20), 2, length));
+        painter.polygon(readPoints(view, at + 28, u32(24), 2, length));
         break;
       case RECORD.POLYLINE16:
       case RECORD.POLYLINETO16:
       case RECORD.POLYBEZIER16:
-        painter.polyline(readPoints(view, at + 24, u32(20), 2, length));
+        painter.polyline(readPoints(view, at + 28, u32(24), 2, length));
+        break;
+      case RECORD.POLYPOLYGON:
+      case RECORD.POLYPOLYLINE:
+        for (const group of readPointGroups(view, at, 4, length)) {
+          if (type === RECORD.POLYPOLYGON) painter.polygon(group);
+          else painter.polyline(group);
+        }
+        break;
+      case RECORD.POLYPOLYGON16:
+      case RECORD.POLYPOLYLINE16:
+        for (const group of readPointGroups(view, at, 2, length)) {
+          if (type === RECORD.POLYPOLYGON16) painter.polygon(group);
+          else painter.polyline(group);
+        }
         break;
       case RECORD.RECTANGLE:
         painter.rectangle(i32(8), i32(12), i32(16), i32(20));
@@ -170,6 +204,31 @@ export function drawEmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
   return { raster: painter.raster.resample(SUPERSAMPLE), notes: painter.notes };
 }
 
+/**
+ * The several paths of a polypolygon or polypolyline: the group count at 24,
+ * the total point count at 28, one count per group at 32, then the points.
+ */
+function readPointGroups(view: DataView, recordAt: number, stride: number, available: number): number[][] {
+  const groups = view.getUint32(recordAt + 24, true);
+  if (!groups || groups > 5000) return [];
+  const groupsAt = recordAt + 32;
+  if (groupsAt + groups * 4 > recordAt + available) return [];
+  let cursor = groupsAt + groups * 4;
+  const out: number[][] = [];
+  for (let i = 0; i < groups; i++) {
+    const count = Math.min(view.getUint32(groupsAt + i * 4, true), 20000);
+    if (cursor + count * stride > recordAt + available) break;
+    const points: number[] = [];
+    for (let p = 0; p < count; p++) {
+      if (stride === 2) points.push(view.getInt16(cursor, true), view.getInt16(cursor + 2, true));
+      else points.push(view.getInt32(cursor, true), view.getInt32(cursor + 4, true));
+      cursor += stride * 2;
+    }
+    out.push(points);
+  }
+  return out;
+}
+
 function readPoints(view: DataView, at: number, count: number, stride: number, available: number): number[] {
   const points: number[] = [];
   const limit = Math.min(count, 20000);
@@ -185,16 +244,23 @@ function readPoints(view: DataView, at: number, count: number, stride: number, a
 }
 
 function readWindow(view: DataView, length: number): Window | null {
-  let at = 88;
+  const headerSize = view.byteLength >= 8 ? view.getUint32(4, true) : 88;
+  let at = headerSize >= 88 && headerSize <= length ? headerSize : 88;
+  let left = 0;
+  let top = 0;
   let guard = 0;
   while (at + 8 <= length && guard++ < 400) {
     const type = view.getUint32(at, true);
     const size = view.getUint32(at + 4, true);
     if (size < 8 || at + size > length) break;
+    if (type === RECORD.SETWINDOWORGEX) {
+      left = view.getInt32(at + 8, true);
+      top = view.getInt32(at + 12, true);
+    }
     if (type === RECORD.SETWINDOWEXTEX) {
       const width = view.getInt32(at + 8, true);
       const height = view.getInt32(at + 12, true);
-      if (width && height) return { left: 0, top: 0, right: width, bottom: height };
+      if (width && height) return { left, top, right: left + width, bottom: top + height };
     }
     if (type === RECORD.EOF) break;
     at += size;

@@ -13,6 +13,7 @@ fixtures in the top-level `fixtures/` folder stay local.
 | `libtiff-rgb-msb.tif` | The same picture, written again | Uncompressed, and every value stored high byte first |
 | `libtiff-palette.tif` | The same picture, reduced to four colours | 2-bit palette with the colour map libtiff wrote |
 | `poi-file-45.wmf` | Apache POI test data (`test-data/slideshow/file-45.wmf`), Apache-2.0 | A Windows metafile stored in a PowerPoint file: a placeable header, 60 ellipses, 35 polylines, one bitmap and some text |
+| `poi-vector-image.emf` | Apache POI test data (`test-data/document/vector_image.emf`), Apache-2.0 | An Enhanced Metafile stored in a Word file: a 706 × 578 window, one black pen, four solid #b2b2b2 brushes, five ellipses, five rectangles, eight polygons and some text |
 
 ## How the TIFF files were made
 
@@ -31,3 +32,8 @@ check that it says so. Thirty of its ellipses are drawn with a hollow brush
 (style 1), which leaves no fill, and the tests check that the painter keeps it
 empty. A hatched or patterned brush fills nothing either, and the report says
 that the pattern was lost.
+
+The EMF names its own starting point: its header is 88 bytes, and a header that
+carries a description is longer, so the tests also read one with a 112-byte
+header. Every drawing record in it uses the [MS-EMF] numbers, which is how the
+fixture found that this reader had several of them wrong.

@@ -390,17 +390,26 @@ where it reported 10 placeholders.
 - **What is still not drawn, and says so.** Text inside a metafile needs a font,
   and a bitmap inside one is not decoded; either adds a sentence to the report
   while the rest of the picture draws. PICT keeps its placeholder.
-- **Real files, not only our own bytes.** Four small files another program
+- **Real files, not only our own bytes.** Five small files another program
   wrote are committed under `tests/fixtures/` with a note on their origin: three
   TIFFs from ImageMagick and libtiff (LZW with predictor 2, big-endian, and a
   2-bit palette) that must decode to the twelve colours the source picture
-  held, and a WMF from Apache POI's test data that must fill its black disc at
-  the pixel its own records name, while thirty of its ellipses use a hollow
-  brush and must stay empty. That gap is fixed: the painter fills only a solid
-  brush (style 0), leaves a hollow one empty, and reports a hatched or
-  patterned one as lost, because the pattern itself is not read.
-- **Checked 13 December 2026.** `tests/pictures.test.ts` (30 cases; `bun test`
-  is 106 across 15 files, build clean): the zlib writer read back both ways and
+  held; a WMF from Apache POI's test data that must fill its black disc at the
+  pixel its own records name, while thirty of its ellipses use a hollow brush
+  and must stay empty; and an EMF from the same corpus that must draw its
+  ellipses, rectangles and polygons in a black pen and a #b2b2b2 brush. The
+  EMF case counts and spreads out the ink instead of naming one pixel, so a
+  change in rounding cannot fail it for the wrong reason. The
+  hollow-brush gap is fixed: the painter fills only a solid brush (style 0),
+  leaves a hollow one empty, and reports a hatched or patterned one as lost.
+- **What the real EMF showed.** The reader drew nothing from it, because most
+  of its record numbers were off the [MS-EMF] table, it always started the
+  record list at 88 bytes whatever the header's own size said, it read a
+  pen's width and colour two fields late, and it read a point list's count and
+  points at the wrong offsets. All four are fixed, and POLYPOLYGON and
+  POLYPOLYLINE (and their 16-bit forms) are drawn too.
+- **Checked 13 December 2026.** `tests/pictures.test.ts` (35 cases; `bun test`
+  is 111 across 15 files, build clean): the zlib writer read back both ways and
   by Bun's own deflate; the PNG writer read back pixel for pixel; a WMF polygon
   filled with the brush it selects, a green hairline, a placeable header whose
   box does not start at zero, a record that overstates its point count, and a

@@ -231,17 +231,18 @@ function emfRecord(type: number, body: Uint8Array): Uint8Array {
   return concat([new Bytes().u32(type).u32(8 + body.length).bytes(), body]);
 }
 
-function emf(records: Uint8Array[]): Uint8Array {
+function emf(records: Uint8Array[], headerBytes = 88): Uint8Array {
   const body = concat(records);
   const header = new Bytes()
     .u32(1)
-    .u32(88)
+    .u32(headerBytes)
     .push(new Uint8Array(32)) // bounds then frame
     .u32(0x464d4520) // " EMF"
     .u32(0x10000)
-    .u32(88 + body.length)
-    .zeros(36) // the header is 88 bytes in all
+    .u32(headerBytes + body.length)
+    .zeros(headerBytes - 52) // description, device size and the rest
     .bytes();
+  expect(header.length).toBe(headerBytes);
   return concat([header, body, emfRecord(14, new Bytes().zeros(12).bytes())]);
 }
 
@@ -251,7 +252,7 @@ describe("EMF painter", () => {
       emfRecord(9, new Bytes().u32(100).u32(100).bytes()), // set window extent
       emfRecord(39, new Bytes().u32(7).u32(0).u32(0x00ff0000).u32(0).bytes()), // blue brush at handle 7
       emfRecord(37, new Bytes().u32(7).bytes()), // select it
-      emfRecord(45, new Bytes().u32(10).u32(10).u32(90).u32(90).bytes()), // rectangle
+      emfRecord(43, new Bytes().u32(10).u32(10).u32(90).u32(90).bytes()), // rectangle
     ]);
     const drawn = drawEmf(bytes, 200);
     expect(drawn).not.toBeNull();
@@ -259,12 +260,29 @@ describe("EMF painter", () => {
     expect([...drawn!.raster.data.subarray(centre, centre + 4)]).toEqual([0, 0, 255, 255]);
   });
 
+  test("finds the records after a header longer than 88 bytes", () => {
+    // A header with a description or a pixel format is longer, and its own size
+    // says where the records start.
+    const bytes = emf(
+      [
+        emfRecord(9, new Bytes().u32(100).u32(100).bytes()),
+        emfRecord(39, new Bytes().u32(7).u32(0).u32(0x00ff0000).u32(0).bytes()),
+        emfRecord(37, new Bytes().u32(7).bytes()),
+        emfRecord(43, new Bytes().u32(10).u32(10).u32(90).u32(90).bytes()),
+      ],
+      112,
+    );
+    const centre = (25 * 100 + 25) * 4;
+    const drawn = drawEmf(bytes, 200)!;
+    expect([...drawn.raster.data.subarray(centre, centre + 4)]).toEqual([0, 0, 255, 255]);
+  });
+
   test("a hollow brush leaves the rectangle empty", () => {
     const bytes = emf([
       emfRecord(9, new Bytes().u32(100).u32(100).bytes()),
       emfRecord(39, new Bytes().u32(7).u32(1).u32(0x00ff0000).u32(0).bytes()), // hollow
       emfRecord(37, new Bytes().u32(7).bytes()),
-      emfRecord(45, new Bytes().u32(10).u32(10).u32(90).u32(90).bytes()),
+      emfRecord(43, new Bytes().u32(10).u32(10).u32(90).u32(90).bytes()),
     ]);
     const drawn = drawEmf(bytes, 200)!;
     expect(pixel(drawn.raster, 25, 25)[3]).toBe(0);
@@ -512,6 +530,61 @@ describe("WMF painter on a file another program made", () => {
 
   test("the importer turns it into an image source and keeps the loss in the note", () => {
     const decoded = pictureSource({ type: "wmf", data: fixture("poi-file-45.wmf") });
+    expect(decoded.url).toStartWith("data:image/png;base64,");
+    expect(decoded.note).toContain("text");
+  });
+});
+
+describe("EMF painter on a file another program made", () => {
+  // `poi-vector-image.emf` is a drawing stored in a Word file (Apache POI test
+  // data). Its window is 706 x 578 units starting at (112, 64). It creates one
+  // black pen and four solid #b2b2b2 brushes, so every pixel it draws is a
+  // grey tone, and its ellipses and rectangles are outlines in that pen.
+  const drawn = () => drawEmf(fixture("poi-vector-image.emf"), 200)!;
+
+  // The checks below count and spread out the ink instead of naming one pixel,
+  // so a small change in rounding cannot fail them for the wrong reason.
+  const inkOf = (raster: Raster) => {
+    const black: number[][] = [];
+    const grey: number[][] = [];
+    const columns = new Set<number>();
+    const rows = new Set<number>();
+    for (let y = 0; y < raster.height; y++) {
+      for (let x = 0; x < raster.width; x++) {
+        const rgba = pixel(raster, x, y);
+        if (rgba[0] === 255) continue;
+        columns.add(x);
+        rows.add(y);
+        if (rgba[0] === 0) black.push(rgba);
+        else grey.push(rgba);
+      }
+    }
+    return { black, grey, columns: columns.size, rows: rows.size };
+  };
+
+  test("draws its shapes at the size its window names", () => {
+    const picture = drawn();
+    expect(picture.raster.width).toBe(100);
+    expect(picture.raster.height).toBe(82);
+    const all = everyPixel(picture.raster);
+    expect(all.every(([r, g, b]) => r === g && g === b)).toBe(true); // one black pen, grey brushes
+  });
+
+  test("draws the pen's outline around the brush's grey fill", () => {
+    const { black, grey, columns, rows } = inkOf(drawn().raster);
+    expect(black.length).toBeGreaterThan(100); // the pen draws outlines, not one spot
+    expect(grey.length).toBeGreaterThan(100); // the #b2b2b2 brush, blended by anti-aliasing
+    // The shapes sit across the page, not in one corner: ink reaches past both halves.
+    expect(columns).toBeGreaterThan(50);
+    expect(rows).toBeGreaterThan(41);
+  });
+
+  test("says it could not draw the text", () => {
+    expect(drawn().notes.join(" ")).toContain("text");
+  });
+
+  test("the importer turns it into an image source", () => {
+    const decoded = pictureSource({ type: "emf", data: fixture("poi-vector-image.emf") });
     expect(decoded.url).toStartWith("data:image/png;base64,");
     expect(decoded.note).toContain("text");
   });
