@@ -23,11 +23,32 @@ then open the files the current step names. Old conversations are not needed.
 ## Check: shrink-to-fit, editor against PNG
 
 - `bun run fitcheck <file.pub>` (`scripts/fitCheck.ts`, `scripts/fitCheckPage.ts`)
-  mounts the real `PageView` in headless Chrome at scale 1, measures the text
-  body of every frame that shrinks, and writes `fit-report.txt` plus
+  mounts the real `PageView` in headless Chrome at scale 1, measures every text
+  frame (not only the ones that shrink), and writes `fit-report.txt` plus
   `editor-vs-png.png` (editor frame beside the same frame cropped from the PNG)
   to `fixtures/diff/<name>/fit/`. It exits 1 when the editor wraps more lines
-  than the PNG, or is more than 1.1 pt taller than the box.
+  than the PNG, is more than 1.1 pt taller than the box, or draws text past the
+  frame's right edge.
+- **Width is measured too.** The DOM half reads the right edge of every text
+  line against the frame's own padding edge, and the canvas half reads the
+  canvas line ends against the frame box. The body's own edge is not enough: a
+  flex item does not shrink below its longest word, so the body can grow past
+  the frame, and the frame's `overflow: hidden` then cuts the end of the line.
+  A line more than 1 pt past the edge is a wide line, listed with its numbers,
+  and it fails the check.
+- A shrunk frame whose widest line reaches within 1 pt of the column while the
+  box has more than 1 pt of height to spare is listed as "too narrow for the
+  text": the width, not the height, set the size, and at the set size the text
+  is wider than the frame. That list is a report, not a failure, because the
+  editor and the PNG agree on it.
+- On `SampleNewsletter.pub` (13 Dec 2026) 58 text frames were measured and no
+  line is drawn past its frame. Four frames are too narrow: page 1 at 80%
+  (215.4 pt column, 214.6 pt line, 9.7 pt of height left) and 88%
+  (113.4 / 112.7 / 7.5), and pages 2 and 3 at 93% (75.0 / 74.4 / 4.3). The
+  page-1 pair is "Our Excursion to the Zoo" and "Strictly Jazz": at their set
+  size those lines are wider than their frames, so the app shrinks the text
+  until the line reaches the edge, and the height left over shows the width set
+  the size.
 - `SampleNewsletter.pub` has 9 shrunk text frames and 1 shrunk placeholder. All
   10 keep the PNG's line count: 54% → 46.2, 80% → 23.2, 81% → 70.8, 76% → 39.5,
   89% → 62.3, 88% → 25.4, 95% → 34.2 (pages 2 and 3), 92% → 19.6, and the
@@ -440,14 +461,16 @@ where it reported 10 placeholders.
 
 Nothing numbered is left that does not need a new real file: step 1's corpus
 is the gate for the rest (a real EMF, a real TIFF, a table file, a non-empty
-master page). The three items under "Small follow-ups" that need no
-new file are horizontal overflow, the stale HTML in a frame being edited, and
-the `tests/` typecheck.
+master page). The items under "Small follow-ups" that need no new file are
+horizontal fitting (the check reports it, the layout does not do it), the stale
+HTML in a frame being edited, and the `tests/` typecheck.
 
 ## Small follow-ups worth folding into a later step
 
-- Horizontal overflow is not fitted and not reported. A line wider than its
-  frame is cut at the right edge; page 1's subhead shows it.
+- Horizontal overflow is reported but not fitted. `bun run fitcheck` fails when
+  a line is drawn past the frame edge, and lists the frames the width forced to
+  shrink; the layout still wraps and shrinks the text, and never widens or
+  reflows a frame.
 - Cell fills and rules, and the TCD cell ends, wait on a real table fixture.
 - While a frame is edited, `EditableText` keeps the HTML it captured at mount, so
   an inline heading size stays at the old value until blur. A table cell has the

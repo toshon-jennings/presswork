@@ -11,9 +11,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { PageView } from "../src/components/PageView";
 import { exportPagePng } from "../src/export/png";
 import { importPub } from "../src/format/pub/index";
-import { fitText, objectTextMetrics, runFont, runSize } from "../src/format/textRender";
+import { fitText, lineStartX, objectTextMetrics, runFont, runSize } from "../src/format/textRender";
 import { parseRichText } from "../src/model/html";
-import type { Doc, Page } from "../src/model/types";
+import type { Doc, Page, TextObject } from "../src/model/types";
 
 interface FrameCheck {
   id: string;
@@ -24,6 +24,16 @@ interface FrameCheck {
   h: number;
   setSize: number;
   fitScale: number;
+  /** True when the height, not just the width, made the text shrink. */
+  shrunk: boolean;
+  /** How far the rightmost DOM text line passes the body's right edge, in pt. */
+  pastRight: number;
+  /** The widest DOM text line, in pt. */
+  widestLine: number;
+  /** How far the canvas layout draws past the frame's right edge, in pt. */
+  canvasPast: number;
+  /** True when the width, not the height, forced the text to shrink. */
+  narrow: boolean;
   boxH: number;
   /** Height the canvas lays the fitted text out at: what the PNG paints. */
   canvasHeight: number;
@@ -54,6 +64,8 @@ interface SheetResult {
   height: number;
   shrunk: number;
   overflows: number;
+  wide: number;
+  narrow: number;
 }
 
 let root: Root | null = null;
@@ -95,6 +107,43 @@ function domLineWidths(el: HTMLElement): number[] {
     .map((row) => Math.round((row.right - row.left) * 10) / 10);
 }
 
+/**
+ * The widest DOM line, and how far the rightmost one passes the frame's own
+ * text area. The body's own right edge is not enough: a flex item does not
+ * shrink below its longest word, so the body can grow past the frame and the
+ * frame's `overflow: hidden` then cuts the text at its edge.
+ */
+function domOverflow(el: HTMLElement, contentRight: number): { widest: number; pastRight: number } {
+  let widest = 0;
+  let past = 0;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    if (!node.nodeValue?.trim()) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const rect of Array.from(range.getClientRects())) {
+      if (!rect.width) continue;
+      widest = Math.max(widest, rect.width);
+      past = Math.max(past, rect.right - contentRight);
+    }
+  }
+  return {
+    widest: Math.round(widest * 10) / 10,
+    pastRight: Math.round(Math.max(0, past) * 10) / 10,
+  };
+}
+
+/** The inner edge of the box that clips the text: the frame minus its padding. */
+function clipRight(frameEl: HTMLElement, bodyEl: HTMLElement): number {
+  const clipEl = bodyEl.parentElement ?? frameEl;
+  const rect = clipEl.getBoundingClientRect();
+  const style = getComputedStyle(clipEl);
+  const padding = Number.parseFloat(style.paddingRight) || 0;
+  const border = Number.parseFloat(style.borderRightWidth) || 0;
+  return rect.right - padding - border;
+}
+
 async function showPage(page: Page): Promise<void> {
   if (!current || !root) throw new Error("No document is loaded.");
   root.render(createElement(PageView, { doc: current, page, scale: 1 }));
@@ -124,34 +173,66 @@ async function measure(input: { pubBase64: string; fileName: string }): Promise<
       const frameEl = host.querySelector<HTMLElement>(`[data-obj="${CSS.escape(obj.id)}"]`);
       const bodyEl = frameEl?.querySelector<HTMLElement>(".text-body") ?? null;
       if (!frameEl || !bodyEl) continue;
-      const { colW, columns, boxH } = objectTextMetrics(obj);
-      const fitted = fitText(parseRichText(obj.html, obj.style.align), obj, colW, columns, boxH);
-      if (fitted.scale === 1) continue;
-      frames.push({
-        id: obj.id,
-        name: obj.name,
-        x: obj.x,
-        y: obj.y,
-        w: obj.w,
-        h: obj.h,
-        setSize: obj.style.fontSize,
-        fitScale: fitted.scale,
-        boxH,
-        canvasHeight: fitted.layout.maxColumnHeight,
-        editorHeight: bodyEl.getBoundingClientRect().height,
-        editorFont: Number.parseFloat(getComputedStyle(bodyEl).fontSize),
-        lines: fitted.layout.lines.length,
-        colW,
-        bodyWidth: bodyEl.getBoundingClientRect().width,
-        lineWidths: fitted.layout.lines.map((entry) => entry.line.width),
-        domLineWidths: domLineWidths(bodyEl),
-        domFont: fontOf(bodyEl),
-        canvasFont: firstCanvasFont(fitted),
-      });
+      frames.push(checkOf(obj, frameEl, bodyEl));
     }
     pages.push({ index, frames });
   }
   return { pageW: doc.pageW, pageH: doc.pageH, pages };
+}
+
+/** Every fact the report needs about one text frame, at the size it paints. */
+function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement): FrameCheck {
+  const { colW, columns, boxH } = objectTextMetrics(obj);
+  const fitted = fitText(parseRichText(obj.html, obj.style.align), obj, colW, columns, boxH);
+  const body = bodyEl.getBoundingClientRect();
+  const overflow = domOverflow(bodyEl, clipRight(frameEl, bodyEl));
+  const canvasPast = Math.max(
+    0,
+    Math.round((canvasRight(obj, fitted) - (obj.x + obj.w)) * 10) / 10,
+  );
+  // A line at the column edge with height to spare means the frame is too
+  // narrow for its text at the set size: the shrink was forced by width.
+  const widestCanvas = Math.max(0, ...fitted.layout.lines.map((line) => line.line.width));
+  const narrow =
+    fitted.scale !== 1 && widestCanvas >= colW - 1 && boxH - fitted.layout.maxColumnHeight > 1;
+  return {
+    id: obj.id,
+    name: obj.name,
+    x: obj.x,
+    y: obj.y,
+    w: obj.w,
+    h: obj.h,
+    setSize: obj.style.fontSize,
+    fitScale: fitted.scale,
+    shrunk: fitted.scale !== 1,
+    pastRight: overflow.pastRight,
+    widestLine: overflow.widest,
+    canvasPast,
+    narrow,
+    boxH,
+    canvasHeight: fitted.layout.maxColumnHeight,
+    editorHeight: body.height,
+    editorFont: Number.parseFloat(getComputedStyle(bodyEl).fontSize),
+    lines: fitted.layout.lines.length,
+    colW,
+    bodyWidth: body.width,
+    lineWidths: fitted.layout.lines.map((entry) => entry.line.width),
+    domLineWidths: domLineWidths(bodyEl),
+    domFont: fontOf(bodyEl),
+    canvasFont: firstCanvasFont(fitted),
+  };
+}
+
+/** The right edge the canvas layout paints to, in page units. */
+function canvasRight(obj: TextObject, fitted: ReturnType<typeof fitText>): number {
+  const gap = obj.style.columnGap || 0;
+  let right = 0;
+  fitted.layout.lines.forEach((line, index) => {
+    const column = fitted.layout.colForLine[index] ?? 0;
+    const colX = obj.x + obj.style.padding + column * (fitted.layout.colW + gap);
+    right = Math.max(right, lineStartX(line, colX) + line.line.width);
+  });
+  return right;
 }
 
 function fontOf(el: HTMLElement): string {
@@ -194,13 +275,18 @@ function crop(png: string, frame: FrameCheck, scale: number): HTMLCanvasElement 
   return canvas;
 }
 
-/** Puts each shrunk frame's editor DOM beside the same region of the PNG. */
+/**
+ * Puts each shrunk or too-wide frame's editor DOM beside the same region of
+ * the PNG. A frame is shown when either its height or its width is a fault.
+ */
 async function buildSheet(): Promise<SheetResult> {
   if (!current || !host) throw new Error("No page has been rendered yet.");
   const doc = current;
   const rows: HTMLElement[] = [];
   let shrunk = 0;
   let overflows = 0;
+  let wide = 0;
+  let narrow = 0;
   const pngScale = 2;
 
   for (let index = 0; index < doc.pages.length; index++) {
@@ -213,34 +299,15 @@ async function buildSheet(): Promise<SheetResult> {
 
     for (const obj of page.objects) {
       if (obj.kind !== "text") continue;
-      const { colW, columns, boxH } = objectTextMetrics(obj);
-      const fitted = fitText(parseRichText(obj.html, obj.style.align), obj, colW, columns, boxH);
-      if (fitted.scale === 1) continue;
       const frameEl = host.querySelector<HTMLElement>(`[data-obj="${CSS.escape(obj.id)}"]`);
       const bodyEl = frameEl?.querySelector<HTMLElement>(".text-body") ?? null;
       if (!frameEl || !bodyEl) continue;
-      shrunk++;
-      const frame: FrameCheck = {
-        id: obj.id,
-        name: obj.name,
-        x: obj.x,
-        y: obj.y,
-        w: obj.w,
-        h: obj.h,
-        setSize: obj.style.fontSize,
-        fitScale: fitted.scale,
-        boxH,
-        canvasHeight: fitted.layout.maxColumnHeight,
-        editorHeight: bodyEl.getBoundingClientRect().height,
-        editorFont: Number.parseFloat(getComputedStyle(bodyEl).fontSize),
-        lines: fitted.layout.lines.length,
-        colW,
-        bodyWidth: bodyEl.getBoundingClientRect().width,
-        lineWidths: fitted.layout.lines.map((entry) => entry.line.width),
-        domLineWidths: domLineWidths(bodyEl),
-        domFont: fontOf(bodyEl),
-        canvasFont: firstCanvasFont(fitted),
-      };
+      const frame = checkOf(obj, frameEl, bodyEl);
+      const cut = frame.pastRight > 1 || frame.canvasPast > 1;
+      if (!frame.shrunk && !cut) continue;
+      if (frame.shrunk) shrunk++;
+      if (cut) wide++;
+      if (frame.narrow) narrow++;
       if (frame.editorHeight > frame.boxH + 1) overflows++;
 
       const row = document.createElement("div");
@@ -248,8 +315,9 @@ async function buildSheet(): Promise<SheetResult> {
       row.appendChild(
         label(
           "font:600 13px -apple-system,'Segoe UI',sans-serif;color:#1e1b16",
-          `Page ${index + 1} · ${obj.name} · fit ${Math.round(fitted.scale * 100)}% of ${obj.style.fontSize} px · ` +
-            `canvas ${fitted.layout.maxColumnHeight.toFixed(1)} pt · editor ${frame.editorHeight.toFixed(1)} pt · frame ${boxH.toFixed(1)} pt`,
+          `Page ${index + 1} · ${obj.name} · fit ${Math.round(frame.fitScale * 100)}% of ${obj.style.fontSize} px · ` +
+            `canvas ${frame.canvasHeight.toFixed(1)} pt · editor ${frame.editorHeight.toFixed(1)} pt · frame ${frame.boxH.toFixed(1)} pt` +
+            (cut ? ` · text past the right edge by ${frame.pastRight.toFixed(1)} pt` : ""),
         ),
       );
       const panes = document.createElement("div");
@@ -285,7 +353,9 @@ async function buildSheet(): Promise<SheetResult> {
   rootEl.appendChild(
     label(
       "font:12px sans-serif;color:#57534b;margin-bottom:18px",
-      `${shrunk} shrunk frame${shrunk === 1 ? "" : "s"}; editor content taller than its frame in ${overflows}.`,
+      `${shrunk} shrunk frame${shrunk === 1 ? "" : "s"}; editor content taller than its frame in ${overflows}; ` +
+        `text past the right edge in ${wide}; ` +
+        `frames too narrow for their text in ${narrow}.`,
     ),
   );
   for (const row of rows) rootEl.appendChild(row);
@@ -298,6 +368,8 @@ async function buildSheet(): Promise<SheetResult> {
     height: Math.ceil(rect.height),
     shrunk,
     overflows,
+    wide,
+    narrow,
   };
 }
 

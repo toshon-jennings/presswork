@@ -34,6 +34,16 @@ interface FrameCheck {
   h: number;
   setSize: number;
   fitScale: number;
+  /** True when the height, not just the width, made the text shrink. */
+  shrunk: boolean;
+  /** How far the rightmost DOM text line passes the body's right edge, in pt. */
+  pastRight: number;
+  /** The widest DOM text line, in pt. */
+  widestLine: number;
+  /** How far the canvas layout draws past the frame's right edge, in pt. */
+  canvasPast: number;
+  /** True when the width, not the height, forced the text to shrink. */
+  narrow: boolean;
   boxH: number;
   canvasHeight: number;
   editorHeight: number;
@@ -63,6 +73,8 @@ interface SheetResult {
   height: number;
   shrunk: number;
   overflows: number;
+  wide: number;
+  narrow: number;
 }
 
 function fail(message: string): never {
@@ -285,7 +297,11 @@ async function run(): Promise<number> {
       `window.__pressworkFit.measure(${JSON.stringify({ pubBase64, fileName: basename(pubPath) })})`,
     )) as MeasureResult;
 
-    const shrunk = measured.pages.flatMap((entry) => entry.frames.map((frame) => ({ page: entry.index + 1, frame })));
+    const all = measured.pages.flatMap((entry) => entry.frames.map((frame) => ({ page: entry.index + 1, frame })));
+    const shrunk = all.filter((entry) => entry.frame.shrunk);
+    // A line wider than the body is cut at the frame edge, exactly like a
+    // frame too short for its text, but shrink-to-fit only looks at height.
+    const wide = all.filter((entry) => entry.frame.pastRight > 1 || entry.frame.canvasPast > 1);
     const lines: string[] = [
       `Shrink-to-fit check — ${name}`,
       `Original size: ${Math.round(measured.pageW)} × ${Math.round(measured.pageH)} pt`,
@@ -347,12 +363,54 @@ async function run(): Promise<number> {
         `${roundingClips} frame(s) sit 1 pt taller than the box from line-box rounding, with the same lines as the PNG.`,
       );
     }
+    if (wide.length) {
+      lines.push("");
+      lines.push(
+        `Wide lines: ${wide.length} frame(s) draw text past the right edge of the text body, so the edge cuts it.`,
+      );
+      lines.push("");
+      lines.push("Page  Frame                    Fit  Column   Widest  Past edge  Canvas");
+      for (const { page, frame } of wide) {
+        lines.push(
+          `${String(page).padStart(4)}  ${frame.name.slice(0, 22).padEnd(22)}  ${(Math.round(frame.fitScale * 100) + "%").padStart(4)}  ` +
+            `${(frame.bodyWidth.toFixed(1) + " pt").padStart(7)}  ${(frame.widestLine.toFixed(1) + " pt").padStart(7)}  ` +
+            `${("+" + frame.pastRight.toFixed(1) + " pt").padStart(9)}  ${frame.canvasPast ? "+" + frame.canvasPast.toFixed(1) : "-"}`,
+        );
+        lines.push(
+          `      canvas wraps ${frame.lines} line(s) at ${frame.colW.toFixed(1)} pt: ${frame.lineWidths
+            .map((width) => width.toFixed(1))
+            .join(", ")}` + (frame.canvasPast ? `; the canvas paints ${frame.canvasPast.toFixed(1)} pt past the frame` : ""),
+        );
+        lines.push(`      DOM lines: ${frame.domLineWidths.join(", ")}`);
+      }
+    } else {
+      lines.push("");
+      lines.push(`No line is drawn past its frame: the widest of ${all.length} text frame(s) stays inside.`);
+    }
+    const narrow = all.filter((entry) => entry.frame.narrow);
+    if (narrow.length) {
+      lines.push("");
+      lines.push(
+        `Too narrow for the text: ${narrow.length} frame(s) shrank to fit the width, not the height. At the set size the text is wider than the frame, and the fitted line ends at the frame edge.`,
+      );
+      lines.push("");
+      lines.push("Page  Frame                    Fit   Column   Widest  Height left");
+      for (const { page, frame } of narrow) {
+        const widest = frame.lineWidths.length ? Math.max(...frame.lineWidths) : 0;
+        lines.push(
+          `${String(page).padStart(4)}  ${frame.name.slice(0, 22).padEnd(22)}  ${(Math.round(frame.fitScale * 100) + "%").padStart(4)}  ` +
+            `${(frame.colW.toFixed(1) + " pt").padStart(7)}  ${(widest.toFixed(1) + " pt").padStart(7)}  ` +
+            `${((frame.boxH - frame.canvasHeight).toFixed(1) + " pt").padStart(10)}`,
+        );
+      }
+    }
 
     const report = `${lines.join("\n")}\n`;
     await Bun.write(join(target, "fit-report.txt"), report);
     console.log(`\n${report.trimEnd()}`);
 
     const sheet = (await evaluate(cdp, "window.__pressworkFit.buildSheet()")) as SheetResult;
+    console.log(`\nText past the edge in ${sheet.wide} frame(s); too narrow for their text in ${sheet.narrow}.`);
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: sheet.width,
       height: sheet.height,
@@ -369,8 +427,11 @@ async function run(): Promise<number> {
     await Bun.write(sheetPath, Buffer.from(screenshot.data, "base64"));
     console.log(`\nSheet:  ${sheetPath}`);
     console.log(`Report: ${join(target, "fit-report.txt")}`);
-    if (mismatches) {
-      console.error(`\n${mismatches} shrunk frame(s) do not fit in the editor, though the PNG does.`);
+    if (mismatches || wide.length) {
+      const parts: string[] = [];
+      if (mismatches) parts.push(`${mismatches} shrunk frame(s) do not fit in the editor, though the PNG does.`);
+      if (wide.length) parts.push(`${wide.length} frame(s) cut text at the right edge.`);
+      console.error(`\n${parts.join(" ")}`);
       return 1;
     }
     return 0;
