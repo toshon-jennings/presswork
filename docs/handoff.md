@@ -8,8 +8,8 @@ then open the files the current step names. Old conversations are not needed.
 | | | |
 | --- | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables), step 11 (bleed, page ranges, save in place, embedded fonts), step 6's closest-family mapping (12 Dec), step 6's loaded font file (13 Dec) |
-| Next | Step 9, render TIFF/WMF/EMF pictures. Step 11 is finished; the three open ends it leaves are named under "What is left of the handoff path" below. |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables), step 11 (bleed, page ranges, save in place, embedded fonts), step 6's closest-family mapping (12 Dec), step 6's loaded font file (13 Dec), step 9 (TIFF, WMF and EMF pictures, 13 Dec) |
+| Next | No numbered step is left. Step 1's corpus gates the rest (a real EMF, a real TIFF, a table file, a non-empty master page). The small follow-ups that need no new file are named below. |
 
 ## Rules for one step
 
@@ -232,6 +232,9 @@ them blocks the next step:
   themselves is painted on screen and embedded in the PDF (13 Dec). One case
   stays approximate: a bold run in a family the user loaded only as regular
   draws the regular file, because the browser matches the nearest face.
+- A picture that arrives as TIFF, WMF or EMF is drawn at 144 ppi, and text or
+  a bitmap inside a metafile is skipped with a sentence (step 9, 13 Dec).
+  PICT is still a placeholder.
 - No real file-picker click has been made, so the permission prompt and a file
   replaced on disk are still untested. `tests/saveInPlace.test.ts` covers the
   rule with a stand-in picker.
@@ -344,15 +347,83 @@ a `.pub` set in that font prints as itself instead of as the stand-in.
   a regular file) because the browser matches the nearest face; the PDF then
   draws that file upright, which is a weight difference, not a word collision.
 
-## Next step: 9, render TIFF/WMF/EMF pictures
+## Last step: 9, render TIFF/WMF/EMF pictures (done 13 Dec 2026)
 
-Goal: the picture formats that appear in a real file draw in the editor, the
-PNG and the PDF. Today every one of them becomes a labelled placeholder, so
-nothing disappears without a trace, but nothing draws either. Start with
-`ROADMAP.md` section 9, then `src/format/pub/escher.ts` (where a picture's
-format is decided) and the import report. Step 3's placeholders must keep
-working for whatever stays unsupported. No corpus file has a TIFF or a WMF, so
-this step waits on the same files as step 1 unless a sample turns up.
+A Publisher file's TIFF, WMF and EMF pictures are no longer placeholders. They
+are read and drawn, so the editor, the PNG export and the PDF show the picture
+itself. `SampleNewsletter.pub` now reports 10 pictures and 0 placeholders,
+where it reported 10 placeholders.
+
+- **Where it lives.** `src/format/pictures/` needs no canvas and no network, so
+  it runs the same in the tab, in the import worker and in `bun test`:
+  `zlib.ts` (inflate, deflate and the checksums), `raster.ts` (pixel buffer,
+  scanline polygon fill in both fill rules, strokes, ellipse and rounded box,
+  and a box downsample), `png.ts` (RGBA PNG writer, Sub filter), `metafile.ts`
+  (the painter both vector formats share), `wmf.ts`, `emf.ts`, `tiff.ts`, and
+  `index.ts` (`pictureSource`, the only entry point).
+- **How a picture reaches the document.** `pictureSource(image, pixels)` sniffs
+  the real bytes, not the record type: PNG, JPEG, GIF and BMP pass through as
+  before; TIFF, WMF and EMF are decoded and written as a PNG data URL. It also
+  returns one sentence for the report when something was lost, and a null URL
+  when the picture was refused, so the placeholder and its reason still work.
+- **TIFF.** Strips only; 1, 2, 4, 8 and 16-bit samples in the file's own byte
+  order; palette, grey, RGB and CMYK; uncompressed, LZW, PackBits and deflate;
+  predictor 2. Tiled or planar files, fax coding and JPEG coding are refused
+  with a sentence that names the reason. LZW needs its early width change, and
+  the test covers it.
+- **WMF and EMF.** One painter draws both: pens, brushes and the file's object
+  handles, the window-to-device mapping, polygons, polylines, polypolygons,
+  rectangles, rounded rectangles, ellipses, saved and restored state. A WMF
+  writes no handle with its records, so a handle is the lowest free slot; real
+  records confirm the slots start at zero. An EMF names its own handle.
+- **The compressed payload.** A metafile inside a picture record sits behind a
+  16-byte identifier and a 34-byte metafile header, and is usually a zlib
+  stream. `escher.ts` had the payload starting two bytes too late and never
+  unpacked it; both are fixed, and a WMF that is stored uncompressed still
+  works.
+- **Size and quality.** A picture is drawn at 2 px per point and capped at
+  1024 px, which is 144 ppi in print: enough for clip art, coarse for a photo
+  that arrived as a WMF. The painter works at twice that and averages down, so
+  edges are smooth; `SUPERSAMPLE` in `metafile.ts` is the one place that number
+  lives. The nine WMFs of the sample add about 110 ms to a 40 ms import and
+  about 0.2 MB of base64 to the document.
+- **What is still not drawn, and says so.** Text inside a metafile needs a font,
+  and a bitmap inside one is not decoded; either adds a sentence to the report
+  while the rest of the picture draws. PICT keeps its placeholder.
+- **Checked 13 December 2026.** `tests/pictures.test.ts` (21 cases; `bun test`
+  is 97 across 15 files, build clean): the zlib writer read back both ways and
+  by Bun's own deflate; the PNG writer read back pixel for pixel; a WMF polygon
+  filled with the brush it selects, a green hairline, a placeable header whose
+  box does not start at zero, a record that overstates its point count, and a
+  metafile with no window size refused instead of guessed; an EMF rectangle
+  filled through its own handle; TIFF uncompressed, PackBits, LZW, palette and
+  16-bit little-endian. In headless Chrome on `SampleNewsletter.pub`: the report
+  reads 10 pictures and 0 placeholders, the editor draws all of them, and the
+  exported PDF carries them as RGB images with soft masks at 144 ppi — page 1
+  (the Statue of Liberty photo and three sketches) and page 4 (a faint circular
+  sketch) were looked at in the raster.
+- **The audit before the commit found four real faults, all fixed:** 16-bit
+  little-endian TIFF (the Windows default) decoded as colour noise; a placeable
+  WMF header was read as an offset, so a box that did not start at zero was
+  refused; a WMF record that overstates its point count read into the records
+  after it; and an EMF brush record read four bytes past its own end. It also
+  said the painter's supersample factor was a hidden contract between three
+  files, which is now one exported constant.
+- **Not checked:** no real EMF and no real TIFF from a Publisher file. The EMF
+  reader is exercised by synthetic bytes only, so its header and window rules
+  are the least proven part of this step. The two small pictures beside
+  "Strictly Jazz" on page 1 draw as a few faint lines; every record in them is
+  drawn, and the only records this reader skips are the drawing-mode ones, so
+  that is the artwork rather than a loss. There is still no Publisher PDF to
+  say whether those paths were meant to be filled.
+
+## Next step
+
+Nothing numbered is left that does not need a new file from the coworker: step
+1's corpus is the gate for the rest (a real EMF, a real TIFF, a table file, a
+non-empty master page). The three items under "Small follow-ups" that need no
+new file are horizontal overflow, the stale HTML in a frame being edited, and
+the `tests/` typecheck.
 
 ## Small follow-ups worth folding into a later step
 
@@ -367,6 +438,8 @@ this step waits on the same files as step 1 unless a sample turns up.
 - Nothing in `scripts/diffPage.ts` asserts that every text frame fits after
   import. The unit tests use a proportional stand-in for canvas measuring.
 - `tsconfig.json` covers only `src`, so `tests/` is never typechecked.
+- A picture decoded from a metafile is drawn at 144 ppi. Text and bitmaps
+  inside a WMF or EMF are skipped and named; PICT is still a placeholder.
 
 ## Still open
 
