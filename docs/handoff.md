@@ -428,18 +428,19 @@ where it reported 10 placeholders.
   said the painter's supersample factor was a hidden contract between three
   files, which is now one exported constant.
 - **Not checked:** no real EMF and no real TIFF from a Publisher file. The EMF
-  reader is exercised by synthetic bytes only, so its header and window rules
-  are the least proven part of this step. The two small pictures beside
-  "Strictly Jazz" on page 1 draw as a few faint lines; every record in them is
-  drawn, and the only records this reader skips are the drawing-mode ones, so
-  that is the artwork rather than a loss. There is still no Publisher PDF to
-  say whether those paths were meant to be filled.
+  reader is exercised by one file from Apache POI's test data and by synthetic
+  bytes, and the WMF reader by one POI file and by synthetic bytes, so their
+  header and window rules are the least proven part of this step. The two small
+  pictures beside "Strictly Jazz" on page 1 draw as a few faint lines; every
+  record in them is drawn, and the only records this reader skips are the
+  drawing-mode ones, so that is the artwork rather than a loss. There is still
+  no Publisher PDF to say whether those paths were meant to be filled.
 
 ## Next step
 
-Nothing numbered is left that does not need a new file from the coworker: step
-1's corpus is the gate for the rest (a real EMF, a real TIFF, a table file, a
-non-empty master page). The three items under "Small follow-ups" that need no
+Nothing numbered is left that does not need a new real file: step 1's corpus
+is the gate for the rest (a real EMF, a real TIFF, a table file, a non-empty
+master page). The three items under "Small follow-ups" that need no
 new file are horizontal overflow, the stale HTML in a frame being edited, and
 the `tests/` typecheck.
 
@@ -458,6 +459,17 @@ the `tests/` typecheck.
 - `tsconfig.json` covers only `src`, so `tests/` is never typechecked.
 - A picture decoded from a metafile is drawn at 144 ppi. Text and bitmaps
   inside a WMF or EMF are skipped and named; PICT is still a placeholder.
+- **A picture saved by Publisher itself is still missing.** The sample's 8 WMFs
+  and 1 JPEG are clip art and a photo, so the WMF and EMF readers are checked
+  only against files other programs wrote (`tests/fixtures/`). Publisher does
+  not run on macOS, so no page has been saved from it yet. To close this:
+  select a page, or a group of shapes with clear line art (not a photo, which
+  becomes a bitmap), right-click → Save as Picture → Enhanced Metafile, and
+  save it as `publisher-page.emf`; if it is easy, do the same as
+  `publisher-page.wmf`. Put both in `tests/fixtures/`, add a case to
+  `tests/pictures.test.ts` that checks the records and the ink the file draws,
+  fix what the file shows, and record the result here and in
+  `tests/fixtures/README.md`.
 
 ## Still open
 
