@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MIN_FIT_SCALE, fitText, layoutText, objectTextMetrics } from "../../src/format/textRender";
+import { MIN_FIT_SCALE, fitText, layoutRight, layoutText, objectTextMetrics } from "../../src/format/textRender";
 import { textObject } from "../../src/model/doc";
 import { DEFAULT_TEXT_STYLE } from "../../src/model/types";
 import type { TextParagraph } from "../../src/model/html";
@@ -97,6 +97,46 @@ describe("shrink to fit", () => {
     expect(metrics.colW).toBe(60);
     const layout = layoutText(plain("AAAA AAAAA"), obj, metrics.colW, 1);
     expect(layout.lines.length).toBe(2);
+  });
+
+  test("a glyph wider than its column is drawn past the frame edge", () => {
+    // The fit check fails on this: the line ends past the frame's right edge,
+    // so the frame cuts it. One glyph cannot be broken, so nothing can save it
+    // but a wider frame or a smaller size.
+    const obj = textObject({ html: "<p></p>", x: 100, w: 20, h: 200, style: { ...STYLE, fontSize: 100 } });
+    const metrics = objectTextMetrics(obj);
+    const layout = layoutText(plain("W"), obj, metrics.colW, metrics.columns);
+    expect(layout.lines.length).toBe(1);
+    expect(layout.lines[0].line.width).toBeGreaterThan(metrics.colW);
+    expect(layoutRight(layout, obj) - (obj.x + obj.w)).toBeGreaterThan(1);
+  });
+
+  test("the canvas breaks a long word that the browser cannot, so only the editor cuts it", () => {
+    // This is why the canvas half of the check rarely finds a line past the
+    // edge: the layout splits a word to fit. The browser keeps the word whole
+    // and grows the text body past the frame, which the frame then clips.
+    const obj = textObject({ html: "<p></p>", w: 40, h: 200, style: STYLE });
+    const metrics = objectTextMetrics(obj);
+    const layout = layoutText(plain("Supercalifragilisticexpialidocious"), obj, metrics.colW, metrics.columns);
+    expect(layout.lines.length).toBeGreaterThan(1);
+    expect(Math.max(...layout.lines.map((entry) => entry.line.width))).toBeLessThanOrEqual(metrics.colW);
+  });
+
+  test("a slightly larger size never fits the height, so no shrink comes from the width alone", () => {
+    // The old report called a frame "too narrow" when its fitted line reached
+    // the column and the box had height to spare. The test it lacked: grow the
+    // text a little and ask whether the height still fits. It never does,
+    // because fitText picks the largest size that fits, so the width alone
+    // never sets the size and that list said nothing a reader could act on.
+    const obj = textObject({ html: "<p></p>", w: 200, h: 48, style: STYLE });
+    const metrics = objectTextMetrics(obj);
+    const paragraphs = paragraph(60);
+    const fitted = fitText(paragraphs, obj, metrics.colW, metrics.columns, metrics.boxH);
+    expect(fitted.clipped).toBe(false);
+    expect(fitted.scale).toBeLessThan(1);
+    const bigger = fitText(paragraphs, obj, metrics.colW, metrics.columns, metrics.boxH, fitted.scale * 1.02);
+    expect(bigger.scale).toBeCloseTo(fitted.scale * 1.02, 6);
+    expect(bigger.layout.maxColumnHeight).toBeGreaterThan(metrics.boxH);
   });
 
   test("shrinking keeps the paragraph spacing in proportion", () => {

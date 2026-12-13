@@ -36,19 +36,24 @@ then open the files the current step names. Old conversations are not needed.
   the frame, and the frame's `overflow: hidden` then cuts the end of the line.
   A line more than 1 pt past the edge is a wide line, listed with its numbers,
   and it fails the check.
-- A shrunk frame whose widest line reaches within 1 pt of the column while the
-  box has more than 1 pt of height to spare is listed as "too narrow for the
-  text": the width, not the height, set the size, and at the set size the text
-  is wider than the frame. That list is a report, not a failure, because the
-  editor and the PNG agree on it.
-- On `SampleNewsletter.pub` (13 Dec 2026) 58 text frames were measured and no
-  line is drawn past its frame. Four frames are too narrow: page 1 at 80%
-  (215.4 pt column, 214.6 pt line, 9.7 pt of height left) and 88%
-  (113.4 / 112.7 / 7.5), and pages 2 and 3 at 93% (75.0 / 74.4 / 4.3). The
-  page-1 pair is "Our Excursion to the Zoo" and "Strictly Jazz": at their set
-  size those lines are wider than their frames, so the app shrinks the text
-  until the line reaches the edge, and the height left over shows the width set
-  the size.
+- **The "too narrow" list is gone.** It used to call a shrunk frame too narrow
+  when its widest line reached within 1 pt of the column with height to spare.
+  That was a guess. The test it needed is a slightly larger size: at 2% larger
+  the height already overflows, because `fitText` picks the largest size that
+  fits, so the width alone never sets the size. Asked with no wrapping instead,
+  the probe named 7 of the 9 shrunk frames, with numbers such as 321.9 pt of
+  text against a 96.6 pt column and 30.2 pt of height in a 70.8 pt frame, and a
+  whole paragraph is not a line. So the check no longer claims a width cause.
+  `tests/format/textFit.test.ts` holds the larger-size test.
+- **What a width fault looks like now.** Both sides break a long word: the
+  canvas by chunks, and the browser through `overflow-wrap: anywhere` on
+  `.text-body`. So the only line that passes the edge is one glyph wider than
+  the column, and neither side can break a glyph. A unit test holds that case
+  and the `layoutRight` arithmetic the check uses for it. No file in hand has
+  such a line, so the failure path has run only in `bun test`, never on a real
+  `.pub`.
+- On `SampleNewsletter.pub` (13 Dec 2026) 58 text frames were measured, no line
+  is drawn past its frame, and the check exits 0.
 - `SampleNewsletter.pub` has 9 shrunk text frames and 1 shrunk placeholder. All
   10 keep the PNG's line count: 54% → 46.2, 80% → 23.2, 81% → 70.8, 76% → 39.5,
   89% → 62.3, 88% → 25.4, 95% → 34.2 (pages 2 and 3), 92% → 19.6, and the
@@ -468,9 +473,8 @@ HTML in a frame being edited, and the `tests/` typecheck.
 ## Small follow-ups worth folding into a later step
 
 - Horizontal overflow is reported but not fitted. `bun run fitcheck` fails when
-  a line is drawn past the frame edge, and lists the frames the width forced to
-  shrink; the layout still wraps and shrinks the text, and never widens or
-  reflows a frame.
+  a line is drawn past the frame edge; the layout still wraps and shrinks the
+  text, and never widens or reflows a frame.
 - Cell fills and rules, and the TCD cell ends, wait on a real table fixture.
 - While a frame is edited, `EditableText` keeps the HTML it captured at mount, so
   an inline heading size stays at the old value until blur. A table cell has the

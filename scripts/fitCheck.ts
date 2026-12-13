@@ -42,8 +42,6 @@ interface FrameCheck {
   widestLine: number;
   /** How far the canvas layout draws past the frame's right edge, in pt. */
   canvasPast: number;
-  /** True when the width, not the height, forced the text to shrink. */
-  narrow: boolean;
   boxH: number;
   canvasHeight: number;
   editorHeight: number;
@@ -74,7 +72,6 @@ interface SheetResult {
   shrunk: number;
   overflows: number;
   wide: number;
-  narrow: number;
 }
 
 function fail(message: string): never {
@@ -387,30 +384,13 @@ async function run(): Promise<number> {
       lines.push("");
       lines.push(`No line is drawn past its frame: the widest of ${all.length} text frame(s) stays inside.`);
     }
-    const narrow = all.filter((entry) => entry.frame.narrow);
-    if (narrow.length) {
-      lines.push("");
-      lines.push(
-        `Too narrow for the text: ${narrow.length} frame(s) shrank to fit the width, not the height. At the set size the text is wider than the frame, and the fitted line ends at the frame edge.`,
-      );
-      lines.push("");
-      lines.push("Page  Frame                    Fit   Column   Widest  Height left");
-      for (const { page, frame } of narrow) {
-        const widest = frame.lineWidths.length ? Math.max(...frame.lineWidths) : 0;
-        lines.push(
-          `${String(page).padStart(4)}  ${frame.name.slice(0, 22).padEnd(22)}  ${(Math.round(frame.fitScale * 100) + "%").padStart(4)}  ` +
-            `${(frame.colW.toFixed(1) + " pt").padStart(7)}  ${(widest.toFixed(1) + " pt").padStart(7)}  ` +
-            `${((frame.boxH - frame.canvasHeight).toFixed(1) + " pt").padStart(10)}`,
-        );
-      }
-    }
 
     const report = `${lines.join("\n")}\n`;
     await Bun.write(join(target, "fit-report.txt"), report);
     console.log(`\n${report.trimEnd()}`);
 
     const sheet = (await evaluate(cdp, "window.__pressworkFit.buildSheet()")) as SheetResult;
-    console.log(`\nText past the edge in ${sheet.wide} frame(s); too narrow for their text in ${sheet.narrow}.`);
+    console.log(`\nText past the edge in ${sheet.wide} frame(s).`);
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: sheet.width,
       height: sheet.height,

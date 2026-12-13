@@ -241,6 +241,21 @@ export function justifyExtra(entry: LaidLine): number {
 }
 
 /**
+ * The right edge the laid-out lines paint to, in page units. The fit check
+ * compares it with the frame's right edge to find a line the frame cuts.
+ */
+export function layoutRight(layout: TextLayout, obj: TextObject): number {
+  const gap = obj.style.columnGap || 0;
+  let right = 0;
+  layout.lines.forEach((entry, index) => {
+    const column = layout.colForLine[index] ?? 0;
+    const colX = obj.x + obj.style.padding + column * (layout.colW + gap);
+    right = Math.max(right, lineStartX(entry, colX) + entry.line.width);
+  });
+  return right;
+}
+
+/**
  * Smallest share of the set size that shrink-to-fit will use. Below this the
  * text is unreadable, so the frame keeps clipping and the report says so.
  */

@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { PageView } from "../src/components/PageView";
 import { exportPagePng } from "../src/export/png";
 import { importPub } from "../src/format/pub/index";
-import { fitText, lineStartX, objectTextMetrics, runFont, runSize } from "../src/format/textRender";
+import { fitText, layoutRight, objectTextMetrics, runFont, runSize } from "../src/format/textRender";
 import { parseRichText } from "../src/model/html";
 import type { Doc, Page, TextObject } from "../src/model/types";
 
@@ -32,8 +32,6 @@ interface FrameCheck {
   widestLine: number;
   /** How far the canvas layout draws past the frame's right edge, in pt. */
   canvasPast: number;
-  /** True when the width, not the height, forced the text to shrink. */
-  narrow: boolean;
   boxH: number;
   /** Height the canvas lays the fitted text out at: what the PNG paints. */
   canvasHeight: number;
@@ -65,7 +63,6 @@ interface SheetResult {
   shrunk: number;
   overflows: number;
   wide: number;
-  narrow: number;
 }
 
 let root: Root | null = null;
@@ -110,8 +107,9 @@ function domLineWidths(el: HTMLElement): number[] {
 /**
  * The widest DOM line, and how far the rightmost one passes the frame's own
  * text area. The body's own right edge is not enough: a flex item does not
- * shrink below its longest word, so the body can grow past the frame and the
- * frame's `overflow: hidden` then cuts the text at its edge.
+ * shrink below its widest unbreakable piece, one character, so a glyph wider
+ * than the column grows the body past the frame and the frame's
+ * `overflow: hidden` then cuts the text at its edge.
  */
 function domOverflow(el: HTMLElement, contentRight: number): { widest: number; pastRight: number } {
   let widest = 0;
@@ -183,18 +181,11 @@ async function measure(input: { pubBase64: string; fileName: string }): Promise<
 /** Every fact the report needs about one text frame, at the size it paints. */
 function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement): FrameCheck {
   const { colW, columns, boxH } = objectTextMetrics(obj);
-  const fitted = fitText(parseRichText(obj.html, obj.style.align), obj, colW, columns, boxH);
+  const paragraphs = parseRichText(obj.html, obj.style.align);
+  const fitted = fitText(paragraphs, obj, colW, columns, boxH);
   const body = bodyEl.getBoundingClientRect();
   const overflow = domOverflow(bodyEl, clipRight(frameEl, bodyEl));
-  const canvasPast = Math.max(
-    0,
-    Math.round((canvasRight(obj, fitted) - (obj.x + obj.w)) * 10) / 10,
-  );
-  // A line at the column edge with height to spare means the frame is too
-  // narrow for its text at the set size: the shrink was forced by width.
-  const widestCanvas = Math.max(0, ...fitted.layout.lines.map((line) => line.line.width));
-  const narrow =
-    fitted.scale !== 1 && widestCanvas >= colW - 1 && boxH - fitted.layout.maxColumnHeight > 1;
+  const canvasPast = Math.max(0, Math.round((layoutRight(fitted.layout, obj) - (obj.x + obj.w)) * 10) / 10);
   return {
     id: obj.id,
     name: obj.name,
@@ -208,7 +199,6 @@ function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement): Fr
     pastRight: overflow.pastRight,
     widestLine: overflow.widest,
     canvasPast,
-    narrow,
     boxH,
     canvasHeight: fitted.layout.maxColumnHeight,
     editorHeight: body.height,
@@ -221,18 +211,6 @@ function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement): Fr
     domFont: fontOf(bodyEl),
     canvasFont: firstCanvasFont(fitted),
   };
-}
-
-/** The right edge the canvas layout paints to, in page units. */
-function canvasRight(obj: TextObject, fitted: ReturnType<typeof fitText>): number {
-  const gap = obj.style.columnGap || 0;
-  let right = 0;
-  fitted.layout.lines.forEach((line, index) => {
-    const column = fitted.layout.colForLine[index] ?? 0;
-    const colX = obj.x + obj.style.padding + column * (fitted.layout.colW + gap);
-    right = Math.max(right, lineStartX(line, colX) + line.line.width);
-  });
-  return right;
 }
 
 function fontOf(el: HTMLElement): string {
@@ -286,7 +264,6 @@ async function buildSheet(): Promise<SheetResult> {
   let shrunk = 0;
   let overflows = 0;
   let wide = 0;
-  let narrow = 0;
   const pngScale = 2;
 
   for (let index = 0; index < doc.pages.length; index++) {
@@ -307,7 +284,6 @@ async function buildSheet(): Promise<SheetResult> {
       if (!frame.shrunk && !cut) continue;
       if (frame.shrunk) shrunk++;
       if (cut) wide++;
-      if (frame.narrow) narrow++;
       if (frame.editorHeight > frame.boxH + 1) overflows++;
 
       const row = document.createElement("div");
@@ -354,8 +330,7 @@ async function buildSheet(): Promise<SheetResult> {
     label(
       "font:12px sans-serif;color:#57534b;margin-bottom:18px",
       `${shrunk} shrunk frame${shrunk === 1 ? "" : "s"}; editor content taller than its frame in ${overflows}; ` +
-        `text past the right edge in ${wide}; ` +
-        `frames too narrow for their text in ${narrow}.`,
+        `text past the right edge in ${wide}.`,
     ),
   );
   for (const row of rows) rootEl.appendChild(row);
@@ -369,7 +344,6 @@ async function buildSheet(): Promise<SheetResult> {
     shrunk,
     overflows,
     wide,
-    narrow,
   };
 }
 
