@@ -47,7 +47,7 @@ export interface EditorApi {
   canUndo: boolean;
   canRedo: boolean;
   setDoc: (doc: Doc | null, opts?: { resetHistory?: boolean; zoom?: number }) => void;
-  apply: (mutator: (draft: Doc) => void, opts?: { history?: boolean }) => void;
+  apply: (mutator: (draft: Doc) => void, opts?: { history?: boolean; dirty?: boolean }) => void;
   preview: (mutator: (draft: Doc) => void) => void;
   commitFrom: (before: Doc) => void;
   undo: () => void;
@@ -145,7 +145,7 @@ export function useEditor(): EditorApi {
   );
 
   const apply = useCallback(
-    (mutator: (draft: Doc) => void, opts?: { history?: boolean }) => {
+    (mutator: (draft: Doc) => void, opts?: { history?: boolean; dirty?: boolean }) => {
       const prev = docRef.current;
       if (!prev) return;
       const next = cloneDoc(prev);
@@ -155,7 +155,8 @@ export function useEditor(): EditorApi {
         setFuture([]);
       }
       setDocStateBoth(next);
-      setDirty(true);
+      // A redraw with the same content, after a font loads, is not a change.
+      if (opts?.dirty !== false) setDirty(true);
     },
     [setDocStateBoth],
   );

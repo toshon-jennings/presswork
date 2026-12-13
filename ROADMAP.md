@@ -1,6 +1,6 @@
 # Presswork roadmap
 
-_Last updated: 12 December 2026._
+_Last updated: 13 December 2026._
 
 Presswork's editor and exports are usable. The open question is **import fidelity**: whether a real Publisher document from someone else's machine opens with its layout, text, pictures and fonts intact. This roadmap is ordered by how much each step increases trust in that answer.
 
@@ -38,7 +38,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 - No real Publisher file with a non-empty master page has been tested; both POI sample masters are empty, so master merging is verified with a synthetic fixture.
 - The parser tests cover the four readers only, plus table records and the table import; model building, the report and both exporters still have no automated tests, and no fixture file is committed.
 - No Publisher file with a table has been imported. The grid, the column and row sizes, the cell list and the 0x0F cell separator are checked against synthetic bytes shaped like the implementation. Cell fills and rules are not read.
-- The report names each known loss and where it is, but it cannot recover the content it reports. A missing font no longer falls back to a generic: the closest shipped family is used and named (step 6, closest-family mapping). A font file the user loads themselves is still not read or embedded.
+- The report names each known loss and where it is, but it cannot recover the content it reports. A missing font no longer falls back to a generic: the closest shipped family is used and named (step 6, closest-family mapping), and a licensed font file the user loads themselves is painted on screen and embedded in the PDF (13 Dec 2026). One case stays approximate: a bold run in a family the user loaded only as regular draws the regular file, because the browser matches the nearest face.
 
 ## The trust bar
 
@@ -189,12 +189,14 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 **Status:** the requested-versus-available list shipped with step 3, step 11 embeds the app's own five families in the PDF (see section 11), and the closest-family mapping landed 12 December 2026. A font the app does not ship is mapped to the closest family it does, by the shape its name describes: mono to Space Mono, black or heavy to Archivo Black, display to Playfair Display, sans to Inter, serif to Source Serif 4, and Inter when the name says nothing. `src/model/fonts.ts` holds the rule; `fontStack` puts the requested family first with the stand-in behind it, so an installed copy is still used as it is, and `src/export/pdf.ts` embeds and draws the stand-in instead of a base-14 face. The import report now lists "requested vs used" and names the family used, so no substitution is silent. On `SampleNewsletter.pub` the report reads Elephant, Franklin Gothic Book, Franklin Gothic Demi Cond, Franklin Gothic Medium Cond and Sylfaen → Inter, and Rockwell Condensed and Times New Roman → Source Serif 4. Page 1 of that sample now embeds Inter and Source Serif 4 (three faces each) as CID TrueType faces where it used to draw Helvetica and Times, and I looked at the render: every space is present. Two other faults were fixed on the way: whitespace in a run is always a pen move now, not just a plain space, because Publisher leaves non-breaking spaces that jsPDF gives no width, and a probe page that had not loaded the webfonts exposed that canvas and embedded widths only agree when the fonts are loaded — the real app loads them before it exports. `bun run fitcheck` on the sample still exits 0 with the same 10 shrunk frames and the same PNG line counts; two of them now settle at 75% and 93% instead of 76% and 95%. The mapping is a rule of thumb read from the name, not a metric comparison of the two fonts. The mapping landed with one guard on the embedding: a face is carried only when the screen painted with it. `faceOnScreen` in `src/format/screenFonts.ts` first asks `document.fonts` for a loaded face of that weight and slant, because a family installed on the machine passes a width test but paints from the installed copy, not from the file in `public/fonts`; then it measures the family against every generic fallback, because `document.fonts.check` calls an unknown family available. The order matters: a face asked for before it is loaded measures as its fallback. Checked in headless Chrome on a page with the app's own stylesheet: all 12 faces answer true, so the sample keeps its embedded families, and a page without the stylesheet answers false for every one, giving a 3.9 kB PDF with no embedded font and no overlapping words. A face with no such proof is left out of the file and its run is drawn with base-14, where the pen advance is jsPDF's own width, so a word cannot run into the word after it when the webfonts fail to load. Still open: loading a licensed font file so it can be embedded (the last two items below).
 
+**A licensed file the user loads — done 13 December 2026.** `src/format/localFonts.ts` takes a font file the user picks, reads the family and style from the file's own `name` table (typographic family first), and keeps the bytes in memory. In a browser it also adds a `FontFace` for that family, so the screen paints from the same bytes the PDF will carry, and it lays the document out again because the frames were fitted with the stand-in. `src/model/fonts.ts` remembers the loaded names, so `closestFamily` returns a loaded family as itself: a `.pub` that asks for Gill Sans MT uses the user's own copy as soon as it is loaded, and the report lists no substitution for it. `embedFonts` takes those faces as a fifth argument and writes their bytes straight in (`addFileToVFS`/`addFont`), trying a loaded face before a shipped one of the same name; the screen guard still applies, so a file the screen did not paint is still left out. Only TrueType is accepted, because jsPDF can only write a TrueType program: a `.woff`, `.woff2`, `.ttc` or an `.otf` with PostScript outlines is refused with a sentence that says why, before the screen paints with it. Nothing is uploaded, stored or written into a `.presswork` file, so the licence does not travel with the document. The Home tab's font row has an upload button for it, and a loaded family joins the font list. Checked 13 December 2026: `tests/localFonts.test.ts` (5 cases) reads the family and style out of four shipped files, shows a loaded name used as itself with no stand-in, writes `/FontFile2` and `/FontName /Gill#20Sans#20MT` into a real PDF while the file loader is never asked for anything, refuses a WOFF and an OTTO file with their sentences, and replaces a face when the same one is loaded twice; `bun test` is 76 across 14 files, build clean. In headless Chrome, `loadLocalFont` from `Inter-Regular.ttf` under the name "Gill Sans MT" made the canvas measure 479.6 pt for a string the generic sans measures at 444.3 pt, the real `faceOnScreen` answered true, and an 85 kB PDF came out with `/FontFile2` and `/FontName /Gill#20Sans#20MT`. Not checked: the button and the file picker were not clicked in a browser, so the toast and the font-list entry were not looked at.
+
 **Work, in order:**
 
-1. Detect which requested fonts are available and show a "requested → used" list.
-2. Map unknown fonts to the closest available family instead of a generic fallback.
-3. Let the user load licensed font files locally through `FontFace`; keep them in memory, never upload or redistribute them.
-4. Embed those loaded fonts in PDF export rather than substituting base-14.
+1. Detect which requested fonts are available and show a "requested → used" list. **Done.**
+2. Map unknown fonts to the closest available family instead of a generic fallback. **Done 12 Dec 2026.**
+3. Let the user load licensed font files locally through `FontFace`; keep them in memory, never upload or redistribute them. **Done 13 Dec 2026.**
+4. Embed those loaded fonts in PDF export rather than substituting base-14. **Done 13 Dec 2026.**
 
 **Done when:** no font substitution happens without being listed, and a loaded font renders and exports identically to the editor.
 
@@ -264,7 +266,7 @@ Place a visible, labelled placeholder wherever a picture was dropped. Let the re
 
 ## Suggested sequence
 
-`1 → 2 → 7 → 10 → 8 → 11 → 9` (items 3, 4, 4a and 5 done 4–5 Dec 2026; 7, 10 and 8 done 12 Dec 2026; step 6's disclosure half shipped with 3)
+`1 → 2 → 7 → 10 → 8 → 11 → 9` (items 3, 4, 4a and 5 done 4–5 Dec 2026; 7, 10 and 8 done 12 Dec 2026; step 6 is finished, its last part on 13 Dec 2026)
 
 Step 1 is still waiting on files; the rest can proceed on the POI samples. Steps 11 and 6's closest-family mapping are done; 6's last part — a licensed font file loaded and embedded — is open. Step 8's remaining half — cell fills and rules — needs a real table file more than it needs code.
 

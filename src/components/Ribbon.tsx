@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./Icon";
 import { Toggle } from "./Controls";
 import { ThemeToggle } from "./ThemeToggle";
 import { readImageFile } from "../lib/files";
+import { loadLocalFontFile, localFontFamilies } from "../format/localFonts";
 import { applyInlineStyle, editorElement, focusEditor, readSelectionFormat } from "../lib/textSelection";
 
 export type RibbonTab = "home" | "insert" | "design" | "view" | "file";
@@ -48,6 +49,8 @@ export function Ribbon(props: RibbonProps) {
   const [sizeDraft, setSizeDraft] = useState("12");
   const sizeFocused = useRef(false);
   const imageInput = useRef<HTMLInputElement>(null);
+  const fontInput = useRef<HTMLInputElement>(null);
+  const [localNames, setLocalNames] = useState<string[]>(() => localFontFamilies());
   const [bgAll, setBgAll] = useState(false);
 
   useEffect(() => setTitleDraft(doc?.title ?? ""), [doc?.title]);
@@ -79,6 +82,11 @@ export function Ribbon(props: RibbonProps) {
   const shownBold = format ? format.bold : Boolean(s?.bold);
   const shownItalic = format ? format.italic : Boolean(s?.italic);
   const shownUnderline = format ? format.underline : Boolean(s?.underline);
+  // A font file the user loaded this session is a choice like any other.
+  const fontNames = [
+    ...FONT_CHOICES.map((font) => font.name),
+    ...localNames.filter((name) => !FONT_CHOICES.some((font) => font.name.toLowerCase() === name.toLowerCase())),
+  ];
 
   useEffect(() => {
     if (!sizeFocused.current) setSizeDraft(formatNumber(shownSize));
@@ -272,12 +280,12 @@ export function Ribbon(props: RibbonProps) {
                   disabled={!s && !editingId}
                   aria-label="Font"
                 >
-                  {shownFamily && !FONT_CHOICES.some((font) => font.name === shownFamily) && (
+                  {shownFamily && !fontNames.includes(shownFamily) && (
                     <option value={shownFamily}>{shownFamily}</option>
                   )}
-                  {FONT_CHOICES.map((font) => (
-                    <option key={font.name} value={font.name}>
-                      {font.name}
+                  {fontNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
                     </option>
                   ))}
                 </select>
@@ -326,6 +334,15 @@ export function Ribbon(props: RibbonProps) {
                   <span style={{ background: hexColor(shownColor) }} />
                   <input type="color" value={hexColor(shownColor)} disabled={!s && !editingId} onChange={(e) => setTextStyle({ color: e.target.value })} />
                 </label>
+                <span className="mini-sep" />
+                <button
+                  type="button"
+                  className="small-btn"
+                  title="Load a licensed font file from this computer"
+                  onClick={() => fontInput.current?.click()}
+                >
+                  <Icon name="upload" size={15} />
+                </button>
               </div>
             </Group>
             <Group label="Paragraph">
@@ -523,6 +540,29 @@ export function Ribbon(props: RibbonProps) {
             api.addImage(src, { w, h }, { name: file.name.replace(/\.[^.]+$/, "") });
           } catch (err) {
             props.notify(err instanceof Error ? err.message : "That picture could not be added.", "error");
+          }
+        }}
+      />
+      <input
+        ref={fontInput}
+        type="file"
+        accept=".ttf,.otf,font/ttf,font/otf"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          try {
+            const loaded = await loadLocalFontFile(file);
+            setLocalNames(localFontFamilies());
+            // Lay the document out again: its frames are painted with the file
+            // now, and their fit sizes were measured with the stand-in. Nothing
+            // in the document changed, so this is no undo step and the document
+            // stays saved.
+            api.apply(() => {}, { history: false, dirty: false });
+            props.notify(`Loaded ${loaded.family}. It stays in this tab and travels inside the PDF.`);
+          } catch (err) {
+            props.notify(err instanceof Error ? err.message : "That font file could not be loaded.", "error");
           }
         }}
       />

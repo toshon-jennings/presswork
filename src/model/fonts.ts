@@ -24,6 +24,10 @@ export const SHIPPED_FAMILIES: readonly string[] = [
 
 const byName = new Map(SHIPPED_FAMILIES.map((name) => [name.toLowerCase(), name]));
 
+// Families whose own file the user loaded. They stay themselves on screen and
+// in the PDF, because the file travels with the export.
+const locals = new Set<string>();
+
 function clean(name: string): string {
   return name.trim().replace(/^["']|["']$/g, "").trim();
 }
@@ -31,6 +35,28 @@ function clean(name: string): string {
 /** The shipped name for `name` when it is one of the app's own families. */
 export function shippedFamily(name: string): string | null {
   return byName.get(clean(name).toLowerCase()) ?? null;
+}
+
+/** Remembers a family the user loaded from their own font file. */
+export function registerLocalFamily(name: string): void {
+  const text = clean(name);
+  if (text) locals.add(text);
+}
+
+/** Forgets every loaded family, so the closest-name rule applies again. */
+export function forgetLocalFamilies(): void {
+  locals.clear();
+}
+
+/** The loaded name of `name`, when the user supplied that family themselves. */
+export function localFamily(name: string): string | null {
+  const text = clean(name);
+  if (!text) return null;
+  const key = text.toLowerCase();
+  for (const known of locals) {
+    if (known.toLowerCase() === key) return known;
+  }
+  return null;
 }
 
 // Order matters: a name is tested against these in turn.
@@ -49,6 +75,9 @@ const SERIF =
 export function closestFamily(name: string): string {
   const shipped = shippedFamily(name);
   if (shipped) return shipped;
+  // A family the user loaded is carried in the PDF, so it needs no stand-in.
+  const local = localFamily(name);
+  if (local) return local;
   const text = clean(name);
   if (MONO.test(text)) return "Space Mono";
   if (HEAVY.test(text)) return "Archivo Black";

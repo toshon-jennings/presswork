@@ -231,6 +231,9 @@ export function fontStack(family: string): string {
   // a generic, so the screen and the PDF use the same letter shapes. The
   // requested family still comes first: an installed copy is used as it is.
   const stand = closestFamily(family);
+  // A family the user loaded paints from their own file, so there is no
+  // stand-in to put behind it.
+  if (stand.toLowerCase() === family.trim().toLowerCase()) return `'${family}', sans-serif`;
   const standStack = FONT_CHOICES.find((f) => f.name === stand)?.stack ?? `'${stand}', sans-serif`;
   return `'${family}', ${standStack}`;
 }

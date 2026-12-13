@@ -3,6 +3,7 @@ import { parseRichText, type TextRun } from "../model/html";
 import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TableObject, TextObject } from "../model/types";
 import { cellObjects, placedCells } from "../format/tableLayout";
 import { closestFamily } from "../model/fonts";
+import { localFonts } from "../format/localFonts";
 import { embedFonts, resolveFace, type EmbeddedFonts } from "./pdfFonts";
 import {
   fitText,
@@ -710,8 +711,9 @@ export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promi
 
   if (!first) return pdf.output("blob");
 
-  // The document's own fonts travel in the file, so line lengths match the editor.
-  const fonts = await embedFonts(pdf, familiesInDoc(doc));
+  // The document's own fonts travel in the file, so line lengths match the
+  // editor. A licensed file the user loaded this session travels too.
+  const fonts = await embedFonts(pdf, familiesInDoc(doc), undefined, undefined, localFonts());
   const pages = pagesToDraw(doc, options.pages);
   const total = pages.length;
   const marks = Boolean(options.cropMarks) && bleed > 0;

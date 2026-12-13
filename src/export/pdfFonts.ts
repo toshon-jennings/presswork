@@ -53,6 +53,17 @@ export type EmbeddedFonts = Map<string, Set<EmbeddedStyle>>;
 /** Returns the bytes of one file, or null when it cannot be read. */
 export type FontFileLoader = (file: string) => Promise<Uint8Array | null>;
 
+/**
+ * A face whose bytes are already in memory, such as a licensed font file the
+ * user loaded. Nothing is fetched for it: the bytes go straight into the PDF.
+ */
+export interface LocalFontSource {
+  family: string;
+  file: string;
+  style: EmbeddedStyle;
+  bytes: Uint8Array;
+}
+
 /** Decides whether the screen painted a face, so its file may be embedded. */
 export type ScreenFaceLookup = (family: string, style: EmbeddedStyle) => Promise<boolean> | boolean;
 
@@ -99,21 +110,29 @@ export function clearFontCache(): void {
 }
 
 /**
- * Adds every face of `families` that ships with the app to the PDF and returns
- * which styles each family can now draw. A family outside the shipped set, a
- * file that will not read, and a face the screen did not paint are left out:
- * the caller then uses a base-14 face, whose widths jsPDF knows.
+ * Adds every face of `families` that ships with the app, and every loaded file
+ * in `local`, to the PDF and returns which styles each family can now draw. A
+ * family outside those two sets, a file that will not read, and a face the
+ * screen did not paint are left out: the caller then uses a base-14 face, whose
+ * widths jsPDF knows.
  */
 export async function embedFonts(
   pdf: FontTarget,
   families: Iterable<string>,
   load: FontFileLoader = fromAppFiles,
   onScreen: ScreenFaceLookup = faceOnScreen,
+  local: readonly LocalFontSource[] = [],
 ): Promise<EmbeddedFonts> {
   const wanted = new Set(families);
   const embedded: EmbeddedFonts = new Map();
-  for (const face of PDF_FONT_FILES) {
+  const taken = new Set<string>();
+  // A loaded file comes first, so the user's own copy of a family wins over a
+  // shipped one of the same name.
+  const faces: Array<PdfFontFile & { bytes?: Uint8Array }> = [...local, ...PDF_FONT_FILES];
+  for (const face of faces) {
     if (!wanted.has(face.family)) continue;
+    const key = `${face.family.toLowerCase()}|${face.style}`;
+    if (taken.has(key)) continue;
     // The screen's measurement is what the PDF's word positions come from, so
     // a face it did not paint with is not carried.
     let painted = false;
@@ -123,7 +142,7 @@ export async function embedFonts(
       painted = false;
     }
     if (!painted) continue;
-    const bytes = await loadOnce(face.file, load);
+    const bytes = face.bytes?.length ? face.bytes : await loadOnce(face.file, load);
     if (!bytes?.length) continue;
     try {
       pdf.addFileToVFS(face.file, toBase64(bytes));
@@ -132,6 +151,7 @@ export async function embedFonts(
       // A file jsPDF cannot parse costs that face, not the export.
       continue;
     }
+    taken.add(key);
     const styles = embedded.get(face.family) ?? new Set<EmbeddedStyle>();
     styles.add(face.style);
     embedded.set(face.family, styles);

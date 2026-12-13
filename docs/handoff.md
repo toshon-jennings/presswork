@@ -8,7 +8,7 @@ then open the files the current step names. Old conversations are not needed.
 | | | |
 | --- | --- | --- |
 | Plan | the approved 25-step plan, phases 0 to 10 |
-| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables), step 11 (bleed, page ranges, save in place, embedded fonts), step 6's closest-family mapping (12 Dec) |
+| Done | Phase 0 (clean start), Phase 1 (corpus brief), Phase 2a (diff harness), Phase 2b (parser tests), step 7 (shrink-to-fit), step 10 (parser toughness, continued 12 Dec), step 8 (rebuild tables), step 11 (bleed, page ranges, save in place, embedded fonts), step 6's closest-family mapping (12 Dec), step 6's loaded font file (13 Dec) |
 | Next | Step 9, render TIFF/WMF/EMF pictures. Step 11 is finished; the three open ends it leaves are named under "What is left of the handoff path" below. |
 
 ## Rules for one step
@@ -228,8 +228,10 @@ them blocks the next step:
 
 - The PDF is RGB, not CMYK.
 - A family the app does not ship is drawn as the closest one it does and the
-  report says so (step 6, 12 Dec), but a font file the user loads themselves is
-  still not read or embedded. That is step 6's last part.
+  report says so (step 6, 12 Dec). A licensed font file the user loads
+  themselves is painted on screen and embedded in the PDF (13 Dec). One case
+  stays approximate: a bold run in a family the user loaded only as regular
+  draws the regular file, because the browser matches the nearest face.
 - No real file-picker click has been made, so the permission prompt and a file
   replaced on disk are still untested. `tests/saveInPlace.test.ts` covers the
   rule with a stand-in picker.
@@ -292,8 +294,55 @@ as the closest family the app does ship, and the import report says which.
   114 kB with three Inter CID TrueType faces. Both rendered, with every space
   and no word over another: the justified line's words end where the next
   begins.
-- **Still open:** step 6's last part, loading a licensed font file through
-  `FontFace` and embedding it, so a font nobody ships can travel with the file.
+- **Then:** step 6's last part, the loaded font file, was done on 13 December.
+  See the next section.
+
+## Then: 6's last part, a font file the user loads (13 Dec 2026)
+
+A font nobody ships can now travel with the file. The user picks a licensed
+font file in the toolbar, the screen paints with it, and the PDF carries it, so
+a `.pub` set in that font prints as itself instead of as the stand-in.
+
+- **Where it lives.** `src/format/localFonts.ts` reads the family and style from
+  the file's own `name` table (typographic family first, then the older family
+  name; the subfamily gives bold and italic), keeps the bytes in memory, and in
+  a browser adds a `FontFace` for that family. The screen paints from those
+  bytes and the PDF carries the same bytes, so the two cannot disagree. Nothing
+  is uploaded, stored or written into a `.presswork` file: a new session loads
+  the file again, which is what keeps a licence from passing on with a document.
+- **What changes for a missing font.** `src/model/fonts.ts` remembers the loaded
+  names, and `closestFamily` returns a loaded name before it reads the name's
+  shape. A `.pub` that asks for Gill Sans MT uses the user's own copy as soon as
+  it is loaded, and the report lists no substitution for it. `fontStack` then
+  has no stand-in to put behind the family.
+- **The PDF.** `embedFonts` takes the loaded faces as a fifth argument and
+  writes their bytes straight in (`addFileToVFS`/`addFont`); a loaded face is
+  tried before a shipped one of the same name. The screen guard still runs, so a
+  file the screen did not paint is still left out. `exportPdf` passes
+  `localFonts()`.
+- **Only TrueType.** jsPDF can only write a TrueType program, so a `.woff`,
+  `.woff2`, `.ttc` or an `.otf` with PostScript outlines is refused with a
+  sentence that says why, before the screen paints with it. A file whose family
+  cannot be read takes its file name instead.
+- **The control.** The Home tab's font row has an upload button beside the
+  colour swatch. A loaded family joins the font list, and the toast names it.
+  A load also lays the document out again, without an undo step and without
+  marking it unsaved, because the frames were fitted with the stand-in.
+- **Checked 13 December 2026.** `tests/localFonts.test.ts` (5 cases; `bun test`
+  is 76 across 14 files, build clean): the family and style read from four
+  shipped files; a loaded name used as itself with no substitution; its bytes
+  writing `/FontFile2` and `/FontName /Gill#20Sans#20MT` into a real PDF while
+  the file loader is never asked for anything; a WOFF and an OTTO file refused
+  with their sentences; and a second file of the same face replacing the first.
+  In headless Chrome on a page served over HTTP, loading `Inter-Regular.ttf`
+  under the name "Gill Sans MT" made the canvas measure 479.6 pt for a string
+  the generic sans measures at 444.3 pt, the real `faceOnScreen` answered true,
+  and an 85 kB PDF came out with `/FontFile2` and `/FontName /Gill#20Sans#20MT`.
+- **Not checked:** the upload button and the file picker were not clicked in a
+  browser, so the toast, the new font-list entry and the picker were not looked
+  at. The guard answers true for a style the user did not load (a bold run over
+  a regular file) because the browser matches the nearest face; the PDF then
+  draws that file upright, which is a weight difference, not a word collision.
 
 ## Next step: 9, render TIFF/WMF/EMF pictures
 
