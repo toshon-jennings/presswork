@@ -288,7 +288,10 @@ describe("import fuzz", () => {
     // Both outcomes must appear: a fuzz that only errors proves only one path.
     expect(result.ok).toBeGreaterThan(0);
     expect(result.failed).toBeGreaterThan(0);
-  });
+    // Since step 9 an import also draws the pictures a case still holds, so
+    // 120 of them need longer than the default five seconds. Each case keeps
+    // its own four-second budget.
+  }, 120_000);
 
   // This is the seed a clean checkout gets, so the CI run is covered too.
   test(`40 mutated copies of the synthetic seed: same rules`, () => {
@@ -298,7 +301,7 @@ describe("import fuzz", () => {
     report("a synthetic compound file", bytes, result);
     expect(result.failures).toEqual([]);
     expect(result.ok + result.failed).toBe(40);
-  });
+  }, 120_000);
 
   test("the same seed produces the same cases", () => {
     const targets = targetsOf(seedBytes);

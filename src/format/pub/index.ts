@@ -12,7 +12,8 @@
  */
 
 import { closestFamily, shippedFamily } from "../../model/fonts";
-import { bytesToBase64, readCfb, u32 } from "../cfb";
+import { readCfb, u32 } from "../cfb";
+import { pictureSource } from "../pictures";
 import {
   createDoc,
   createPage,
@@ -421,7 +422,8 @@ export function buildDocument(
         const rotation = esc?.rotation ?? 0;
 
         const image = esc?.imgIndex != null ? images[esc.imgIndex - 1] : undefined;
-        const imageSource = image ? imageToDataUrl(image) : null;
+        const decoded = image ? pictureSource(image, picturePixels(w, h)) : null;
+        const imageSource = decoded?.url ?? null;
 
         // A table record describes a grid, so rebuild it as one instead of
         // letting its story become a single scattered block of text.
@@ -507,6 +509,7 @@ export function buildDocument(
             imageCount += 1;
             pageReport.pictures += 1;
             countTable();
+            if (decoded?.note) issues.push({ page: pageNo, where, detail: decoded.note });
             return;
           }
 
@@ -518,7 +521,9 @@ export function buildDocument(
           issues.push({
             page: pageNo,
             where,
-            detail: `${type} picture not drawn (browsers cannot render this format); a labelled placeholder was put in its frame.`,
+            detail: decoded?.note
+              ? `${decoded.note} A labelled placeholder was put in its frame.`
+              : `${type} picture not drawn (browsers cannot render this format); a labelled placeholder was put in its frame.`,
           });
           return;
         }
@@ -1210,25 +1215,12 @@ function fillToStyle(fill: NonNullable<EscherShape["fill"]>, palette: { r: numbe
   return null;
 }
 
-function imageToDataUrl(image: EscherImage): string | null {
-  if (!image.data || !image.data.length) return null;
-  const data = image.data;
-  const startsWith = (bytes: number[]) => bytes.every((b, i) => data[i] === b);
-  // Trust the bytes, not the BLIP type: Publisher often stores GIFs inside
-  // records tagged as PNG.
-  if (startsWith([0x89, 0x50, 0x4e, 0x47])) {
-    return `data:image/png;base64,${bytesToBase64(data)}`;
-  }
-  if (startsWith([0xff, 0xd8, 0xff])) {
-    return `data:image/jpeg;base64,${bytesToBase64(data)}`;
-  }
-  if (startsWith([0x47, 0x49, 0x46, 0x38])) {
-    return `data:image/gif;base64,${bytesToBase64(data)}`;
-  }
-  if (startsWith([0x42, 0x4d])) {
-    return `data:image/bmp;base64,${bytesToBase64(data)}`;
-  }
-  return null;
+/**
+ * A picture is drawn at two pixels per point, which is sharp on screen and in
+ * print, and capped so a large picture does not fill the document's memory.
+ */
+function picturePixels(w: number, h: number): number {
+  return Math.round(Math.min(1024, Math.max(64, Math.max(w, h) * 2)));
 }
 
 function shapeKind(shapeType: number, w: number, h: number): ShapeKind {

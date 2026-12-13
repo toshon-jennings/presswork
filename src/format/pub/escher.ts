@@ -6,6 +6,7 @@
  * libmspub (MPL-2.0) by the Document Liberation Project.
  */
 
+import { inflateZlib, isZlibAt } from "../pictures/zlib";
 import { BinReader, StreamFormatError, toFixedPoint } from "./binary";
 
 const T = {
@@ -611,12 +612,11 @@ function blipStartOffset(type: EscherImage["type"], recInstance: number): number
   let offset = 0x11;
   switch (type) {
     case "wmf":
-      oneUid = recInstance === 0x216;
-      offset = 0x34;
-      break;
     case "emf":
-      oneUid = recInstance === 0x3d4;
-      offset = 0x34;
+      // A metafile BLIP carries its identifier, then a 34-byte metafile header,
+      // and only then the metafile itself.
+      oneUid = recInstance === (type === "wmf" ? 0x216 : 0x3d4);
+      offset = 0x32;
       break;
     case "png":
       oneUid = recInstance === 0x6e0;
@@ -656,6 +656,7 @@ export function parseEscherDelayStm(bytes: Uint8Array): EscherImage[] {
       const dataLength = Math.max(0, record.contentsLength - start);
       let data = bytes.subarray(dataStart, Math.min(bytes.length, dataStart + dataLength));
       if (type === "bmp") data = dibToBmp(data);
+      if (type === "wmf" || type === "emf") data = metafilePayload(data);
       images.push({ type, data });
     } else {
       images.push({ type: "unknown", data: null });
@@ -665,6 +666,22 @@ export function parseEscherDelayStm(bytes: Uint8Array): EscherImage[] {
     r.seek(next);
   }
   return images;
+}
+
+/**
+ * A metafile inside a BLIP is usually compressed. Nobody can draw the deflate
+ * stream itself, so it is unpacked here, where the record's layout is known.
+ */
+function metafilePayload(data: Uint8Array): Uint8Array {
+  for (let skip = 0; skip <= 4; skip++) {
+    if (!isZlibAt(data, skip)) continue;
+    try {
+      return inflateZlib(data.subarray(skip), 1 << 18);
+    } catch {
+      // Not a stream after all; the metafile may be stored as it is.
+    }
+  }
+  return data;
 }
 
 function dibToBmp(dib: Uint8Array): Uint8Array {
