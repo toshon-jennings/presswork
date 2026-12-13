@@ -110,8 +110,8 @@ export function drawEmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
         painter.createPen(i32(20), u32(28), u32(8));
         break;
       case RECORD.CREATEBRUSHINDIRECT:
-        // Handle at 8, then LOGBRUSH: style, colour, hatch (the hatch is unused).
-        painter.createBrush(u32(16), u32(8));
+        // Handle at 8, then LOGBRUSH: style at 12, colour at 16, hatch at 20.
+        painter.createBrush(u32(12), u32(16), u32(8));
         break;
       case RECORD.SELECTOBJECT:
         painter.selectObject(u32(8));

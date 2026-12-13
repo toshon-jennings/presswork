@@ -124,10 +124,12 @@ export function drawWmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
         break;
       }
       case RECORD.CREATEBRUSHINDIRECT:
-        painter.createBrush(u32(2));
+        // LOGBRUSH: style, colour, hatch (the hatch is the pattern, not a colour).
+        painter.createBrush(u16(0), u32(2));
         break;
       case RECORD.CREATEBRUSH:
-        painter.createBrush(u32(0));
+        // A pattern brush carries its style in the same first word, and no colour.
+        painter.createBrush(u16(0), u32(0));
         break;
       case RECORD.CREATEPENINDIRECT:
         painter.createPen(i16(2), u32(6));

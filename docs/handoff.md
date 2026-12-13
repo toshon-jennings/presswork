@@ -390,8 +390,17 @@ where it reported 10 placeholders.
 - **What is still not drawn, and says so.** Text inside a metafile needs a font,
   and a bitmap inside one is not decoded; either adds a sentence to the report
   while the rest of the picture draws. PICT keeps its placeholder.
-- **Checked 13 December 2026.** `tests/pictures.test.ts` (21 cases; `bun test`
-  is 97 across 15 files, build clean): the zlib writer read back both ways and
+- **Real files, not only our own bytes.** Four small files another program
+  wrote are committed under `tests/fixtures/` with a note on their origin: three
+  TIFFs from ImageMagick and libtiff (LZW with predictor 2, big-endian, and a
+  2-bit palette) that must decode to the twelve colours the source picture
+  held, and a WMF from Apache POI's test data that must fill its black disc at
+  the pixel its own records name, while thirty of its ellipses use a hollow
+  brush and must stay empty. That gap is fixed: the painter fills only a solid
+  brush (style 0), leaves a hollow one empty, and reports a hatched or
+  patterned one as lost, because the pattern itself is not read.
+- **Checked 13 December 2026.** `tests/pictures.test.ts` (30 cases; `bun test`
+  is 106 across 15 files, build clean): the zlib writer read back both ways and
   by Bun's own deflate; the PNG writer read back pixel for pixel; a WMF polygon
   filled with the brush it selects, a green hairline, a placeable header whose
   box does not start at zero, a record that overstates its point count, and a

@@ -8,6 +8,8 @@ import { Raster, type Color } from "./raster";
 
 interface Brush {
   kind: "brush";
+  /** Windows' LOGBRUSH style: 0 is a solid fill, 1 is hollow, 2 and up are patterns. */
+  style: number;
   color: Color;
 }
 
@@ -106,8 +108,21 @@ export class MetafilePainter {
     return index;
   }
 
-  createBrush(color: number, at?: number): number {
-    return this.create({ kind: "brush", color: colorRefToColor(color) }, at);
+  createBrush(style: number, color: number, at?: number): number {
+    return this.create({ kind: "brush", style, color: colorRefToColor(color) }, at);
+  }
+
+  /**
+   * The colour this brush fills with, or null when it fills nothing. A hollow
+   * brush fills nothing by design; a hatched or patterned one fills nothing
+   * here because its pattern is not read, which the report says.
+   */
+  private fillColor(): Color | null {
+    const brush = this.brush;
+    if (!brush) return null;
+    if (brush.style === 0) return brush.color;
+    if (brush.style !== 1) this.note("a hatched or patterned brush was not filled, because its pattern is not read.");
+    return null;
   }
 
   createPen(width: number, color: number, at?: number): number {
@@ -154,11 +169,12 @@ export class MetafilePainter {
     this.position = { x, y };
   }
 
-  /** A closed path: filled with the current brush when one is selected. */
+  /** A closed path: filled with the current brush when it fills. */
   polygon(points: number[], filled = true, stroked = true): void {
     if (points.length < 6) return;
     const device = this.toDevice(points);
-    if (filled && this.brush) this.raster.fillPolygon(device, this.brush.color, this.fillRule);
+    const fill = filled ? this.fillColor() : null;
+    if (fill) this.raster.fillPolygon(device, fill, this.fillRule);
     if (stroked && this.pen) this.raster.strokePolyline(device, this.pen.color, this.penWidth(), true);
   }
 
@@ -181,7 +197,8 @@ export class MetafilePainter {
     const y1 = Math.max(device[1], device[3]);
     const scaleX = this.scaleX();
     const scaleY = this.scaleY();
-    if (this.brush) this.raster.fillRoundRect(x0, y0, x1, y1, rx * scaleX, ry * scaleY, this.brush.color);
+    const fill = this.fillColor();
+    if (fill) this.raster.fillRoundRect(x0, y0, x1, y1, rx * scaleX, ry * scaleY, fill);
     if (this.pen) {
       // A stroke around a rounded box is not the fill's edge; draw the four
       // sides and the corner arcs as one path so the line reads as a border.
@@ -196,7 +213,8 @@ export class MetafilePainter {
     const x1 = Math.max(device[0], device[2]);
     const y0 = Math.min(device[1], device[3]);
     const y1 = Math.max(device[1], device[3]);
-    if (this.brush) this.raster.fillEllipse(x0, y0, x1, y1, this.brush.color);
+    const fill = this.fillColor();
+    if (fill) this.raster.fillEllipse(x0, y0, x1, y1, fill);
     if (this.pen) {
       const steps = Math.max(16, Math.min(128, Math.ceil((x1 - x0 + (y1 - y0)) / 4)));
       const path: number[] = [];

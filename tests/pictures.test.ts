@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { parseEscherDelayStm } from "../src/format/pub/escher";
 import { Bytes, concat } from "./format/synthetic";
@@ -134,6 +136,30 @@ describe("WMF painter", () => {
     expect(drawn!.raster.data[corner + 3]).toBe(0);
   });
 
+  test("a hollow brush fills nothing, as Windows draws it", () => {
+    const bytes = wmf([
+      ...windowRecords(100),
+      brushRecord(1, 0x000000ff, 0), // BS_HOLLOW: an outline with no fill
+      wmfRecord(0x012d, new Bytes().u16(0).bytes()),
+      wmfRecord(0x0325, new Bytes().u16(4).u16(10).u16(10).u16(90).u16(10).u16(90).u16(90).u16(10).u16(90).bytes()),
+    ]);
+    const drawn = drawWmf(bytes, 200)!;
+    expect(pixel(drawn.raster, 25, 25)[3]).toBe(0);
+    expect(drawn.notes).toEqual([]);
+  });
+
+  test("a hatched brush fills nothing and says the pattern is lost", () => {
+    const bytes = wmf([
+      ...windowRecords(100),
+      brushRecord(2, 0x000000ff, 1), // BS_HATCHED: the fill is a pattern
+      wmfRecord(0x012d, new Bytes().u16(0).bytes()),
+      wmfRecord(0x0325, new Bytes().u16(4).u16(10).u16(10).u16(90).u16(10).u16(90).u16(90).u16(10).u16(90).bytes()),
+    ]);
+    const drawn = drawWmf(bytes, 200)!;
+    expect(pixel(drawn.raster, 25, 25)[3]).toBe(0);
+    expect(drawn.notes.join(" ")).toContain("pattern");
+  });
+
   test("draws a hairline in the pen colour", () => {
     const bytes = wmf([
       ...windowRecords(100),
@@ -231,6 +257,18 @@ describe("EMF painter", () => {
     expect(drawn).not.toBeNull();
     const centre = (25 * drawn!.raster.width + 25) * 4;
     expect([...drawn!.raster.data.subarray(centre, centre + 4)]).toEqual([0, 0, 255, 255]);
+  });
+
+  test("a hollow brush leaves the rectangle empty", () => {
+    const bytes = emf([
+      emfRecord(9, new Bytes().u32(100).u32(100).bytes()),
+      emfRecord(39, new Bytes().u32(7).u32(1).u32(0x00ff0000).u32(0).bytes()), // hollow
+      emfRecord(37, new Bytes().u32(7).bytes()),
+      emfRecord(45, new Bytes().u32(10).u32(10).u32(90).u32(90).bytes()),
+    ]);
+    const drawn = drawEmf(bytes, 200)!;
+    expect(pixel(drawn.raster, 25, 25)[3]).toBe(0);
+    expect(drawn.notes).toEqual([]);
   });
 });
 
@@ -400,6 +438,84 @@ function lzwEncode(source: Uint8Array): Uint8Array {
   if (bits) out.push((buffer << (8 - bits)) & 0xff);
   return Uint8Array.from(out);
 }
+
+// ------------------------------------------------ files another writer made --
+
+/** Small files kept in `tests/fixtures`; see the note there for their origin. */
+function fixture(name: string): Uint8Array {
+  return new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", name)));
+}
+
+function everyPixel(raster: Raster): number[][] {
+  const out: number[][] = [];
+  for (let y = 0; y < raster.height; y++) {
+    for (let x = 0; x < raster.width; x++) out.push(pixel(raster, x, y));
+  }
+  return out;
+}
+
+describe("TIFF reader on files libtiff wrote", () => {
+  // One 4 x 3 picture of twelve known colours, written by ImageMagick on top of
+  // libtiff 4.7.2. The colours come from the picture, not from this reader.
+  const colors = [
+    [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255],
+    [0, 0, 0], [128, 128, 128], [255, 255, 0], [0, 255, 255],
+    [10, 20, 30], [40, 50, 60], [70, 80, 90], [200, 150, 100],
+  ].map(([r, g, b]) => [r, g, b, 255]);
+
+  test("reads the LZW stream, predictor and all", () => {
+    const raster = decodeTiff(fixture("libtiff-rgb-lzw.tif"));
+    expect(raster.width).toBe(4);
+    expect(raster.height).toBe(3);
+    expect(everyPixel(raster)).toEqual(colors);
+  });
+
+  test("reads a big-endian file", () => {
+    const bytes = fixture("libtiff-rgb-msb.tif");
+    expect(bytes[0]).toBe(0x4d); // "MM": the file lists its values high byte first
+    const raster = decodeTiff(bytes);
+    expect(raster.width).toBe(4);
+    expect(raster.height).toBe(3);
+    expect(everyPixel(raster)).toEqual(colors);
+  });
+
+  test("reads the 2-bit palette and its colour map", () => {
+    // The file's own 16-bit colour map, shifted down to eight bits per channel:
+    // red 7710, 9638, 11565 and 58468, and so on for green and blue.
+    expect(everyPixel(decodeTiff(fixture("libtiff-palette.tif")))).toEqual([
+      [228, 203, 50, 255], [64, 128, 128, 255], [64, 128, 128, 255], [192, 192, 192, 255],
+      [30, 37, 45, 255], [64, 128, 128, 255], [228, 203, 50, 255], [64, 128, 128, 255],
+      [30, 37, 45, 255], [30, 37, 45, 255], [64, 128, 128, 255], [228, 203, 50, 255],
+    ]);
+  });
+});
+
+describe("WMF painter on a file another program made", () => {
+  // `poi-file-45.wmf` is a drawing taken from a PowerPoint file (Apache POI
+  // test data). Its window is 576 x 552 units. One record fills a 110-unit
+  // disc of solid black at the centre, so a 200-pixel draw puts that disc's
+  // centre at (53, 47) in the 100 x 96 picture that comes out. The same file
+  // draws 30 further ellipses with a hollow brush, which leave no fill.
+  test("fills the black disc its records name, at the size its window names", () => {
+    const picture = drawWmf(fixture("poi-file-45.wmf"), 200)!;
+    expect(picture.raster.width).toBe(100);
+    expect(picture.raster.height).toBe(96);
+    expect(pixel(picture.raster, 53, 47)).toEqual([0, 0, 0, 255]);
+    expect(pixel(picture.raster, 0, 0)[3]).toBe(0);
+  });
+
+  test("says what it could not draw", () => {
+    const notes = drawWmf(fixture("poi-file-45.wmf"), 200)!.notes.join(" ");
+    expect(notes).toContain("text");
+    expect(notes).toContain("bitmap");
+  });
+
+  test("the importer turns it into an image source and keeps the loss in the note", () => {
+    const decoded = pictureSource({ type: "wmf", data: fixture("poi-file-45.wmf") });
+    expect(decoded.url).toStartWith("data:image/png;base64,");
+    expect(decoded.note).toContain("text");
+  });
+});
 
 // ------------------------------------------------------- Escher delay stream --
 
