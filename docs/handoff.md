@@ -48,10 +48,15 @@ then open the files the current step names. Old conversations are not needed.
 - **What a width fault looks like now.** Both sides break a long word: the
   canvas by chunks, and the browser through `overflow-wrap: anywhere` on
   `.text-body`. So the only line that passes the edge is one glyph wider than
-  the column, and neither side can break a glyph. A unit test holds that case
-  and the `layoutRight` arithmetic the check uses for it. No file in hand has
-  such a line, so the failure path has run only in `bun test`, never on a real
-  `.pub`.
+  the column, and neither side can break a glyph. The decision and the report
+  live in `src/format/fitReport.ts` (`PAST_EDGE_PT`, `isCut`, `canvasPast`,
+  `fitReport`), so `scripts/fitCheck.ts` and `bun test` run the same path:
+  `tests/format/fitReport.test.ts` builds a frame whose glyph is wider than its
+  column, and the report says "Wide lines: 1 frame(s)" with exit code 1. The
+  other two cases cover a cut seen only in the editor DOM and a line just
+  inside the edge, which must leave the check at exit 0. No file in hand has
+  such a line, so the failure path has run on made-up frames and in the sample's
+  clean case, never on a real `.pub` that has a wide line.
 - On `SampleNewsletter.pub` (13 Dec 2026) 58 text frames were measured, no line
   is drawn past its frame, and the check exits 0.
 - `SampleNewsletter.pub` has 9 shrunk text frames and 1 shrunk placeholder. All

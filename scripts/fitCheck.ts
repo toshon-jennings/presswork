@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
+import { fitReport, type PageCheck } from "../src/format/fitReport";
 
 const USAGE = `Shrink-to-fit check: editor against PNG export.
 
@@ -24,41 +25,6 @@ Options:
 Needs Google Chrome. Set CHROME_PATH if Chrome is not in the usual place.`;
 
 const COMMAND_TIMEOUT_MS = 180000;
-
-interface FrameCheck {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  setSize: number;
-  fitScale: number;
-  /** True when the height, not just the width, made the text shrink. */
-  shrunk: boolean;
-  /** How far the rightmost DOM text line passes the body's right edge, in pt. */
-  pastRight: number;
-  /** The widest DOM text line, in pt. */
-  widestLine: number;
-  /** How far the canvas layout draws past the frame's right edge, in pt. */
-  canvasPast: number;
-  boxH: number;
-  canvasHeight: number;
-  editorHeight: number;
-  editorFont: number;
-  lines: number;
-  colW: number;
-  bodyWidth: number;
-  lineWidths: number[];
-  domLineWidths: number[];
-  domFont: string;
-  canvasFont: string;
-}
-
-interface PageCheck {
-  index: number;
-  frames: FrameCheck[];
-}
 
 interface MeasureResult {
   pageW: number;
@@ -294,100 +260,17 @@ async function run(): Promise<number> {
       `window.__pressworkFit.measure(${JSON.stringify({ pubBase64, fileName: basename(pubPath) })})`,
     )) as MeasureResult;
 
-    const all = measured.pages.flatMap((entry) => entry.frames.map((frame) => ({ page: entry.index + 1, frame })));
-    const shrunk = all.filter((entry) => entry.frame.shrunk);
-    // A line wider than the body is cut at the frame edge, exactly like a
-    // frame too short for its text, but shrink-to-fit only looks at height.
-    const wide = all.filter((entry) => entry.frame.pastRight > 1 || entry.frame.canvasPast > 1);
-    const lines: string[] = [
-      `Shrink-to-fit check — ${name}`,
-      `Original size: ${Math.round(measured.pageW)} × ${Math.round(measured.pageH)} pt`,
-      `Shrunk frames: ${shrunk.length}`,
-      "",
-      "Page  Frame                    Fit    Canvas    Editor    Frame   Editor fits",
-    ];
-    let mismatches = 0;
-    let roundingClips = 0;
-    for (const { page, frame } of shrunk) {
-      // The bug is an extra line: the browser broke a line the canvas kept.
-      // A line box can also render a fraction taller, which is a 1 pt shave at
-      // most; count that separately instead of hiding it.
-      const extraLine = frame.domLineWidths.length > frame.lines;
-      const tooTall = frame.editorHeight > frame.boxH + 1.1;
-      const fits = !extraLine && !tooTall;
-      if (!fits) mismatches++;
-      else if (frame.editorHeight > frame.boxH + 0.05) roundingClips++;
-      lines.push(
-        `${String(page).padStart(4)}  ${frame.name.slice(0, 22).padEnd(22)}  ${(Math.round(frame.fitScale * 100) + "%").padStart(4)}  ` +
-          `${(frame.canvasHeight.toFixed(1) + " pt").padStart(8)}  ${(frame.editorHeight.toFixed(1) + " pt").padStart(8)}  ` +
-          `${(frame.boxH.toFixed(1) + " pt").padStart(7)}  ${fits ? (frame.editorHeight > frame.boxH + 0.05 ? `+${(frame.editorHeight - frame.boxH).toFixed(1)}` : "yes") : "NO"}`,
-      );
-      if (!fits) {
-        lines.push(
-          `      canvas wraps ${frame.lines} line(s) at ${frame.colW.toFixed(1)} pt: ${frame.lineWidths
-            .map((width) => width.toFixed(1))
-            .join(", ")}`,
-        );
-        lines.push(
-          `      editor body ${frame.bodyWidth.toFixed(1)} pt wide, base font ${frame.editorFont.toFixed(1)} px ` +
-            `(set ${frame.setSize} × ${frame.fitScale.toFixed(3)} = ${(frame.setSize * frame.fitScale).toFixed(1)})`,
-        );
-        lines.push(`      DOM lines: ${frame.domLineWidths.join(", ")}`);
-        lines.push(`      DOM font: ${frame.domFont}`);
-        lines.push(`      canvas font: ${frame.canvasFont}`);
-      }
-    }
-    const worst = shrunk.reduce(
-      (best, { frame }) => {
-        const delta = Math.abs(frame.editorHeight - frame.canvasHeight);
-        return delta > best.delta ? { delta, frame } : best;
-      },
-      { delta: 0, frame: null as FrameCheck | null },
-    );
-    lines.push("");
-    lines.push(
-      worst.frame
-        ? `Largest editor/PNG height gap: ${worst.delta.toFixed(1)} pt (${worst.frame.name}, ${worst.frame.lines} lines).`
-        : "No frame shrank in this file.",
-    );
-    lines.push(
-      mismatches
-        ? `Editor clips ${mismatches} shrunk frame(s): the DOM wraps more lines than the PNG or is more than 1 pt too tall.`
-        : "Every shrunk frame keeps the PNG's line count and fits its box within 1 pt in the editor.",
-    );
-    if (roundingClips) {
-      lines.push(
-        `${roundingClips} frame(s) sit 1 pt taller than the box from line-box rounding, with the same lines as the PNG.`,
-      );
-    }
-    if (wide.length) {
-      lines.push("");
-      lines.push(
-        `Wide lines: ${wide.length} frame(s) draw text past the right edge of the text body, so the edge cuts it.`,
-      );
-      lines.push("");
-      lines.push("Page  Frame                    Fit  Column   Widest  Past edge  Canvas");
-      for (const { page, frame } of wide) {
-        lines.push(
-          `${String(page).padStart(4)}  ${frame.name.slice(0, 22).padEnd(22)}  ${(Math.round(frame.fitScale * 100) + "%").padStart(4)}  ` +
-            `${(frame.bodyWidth.toFixed(1) + " pt").padStart(7)}  ${(frame.widestLine.toFixed(1) + " pt").padStart(7)}  ` +
-            `${("+" + frame.pastRight.toFixed(1) + " pt").padStart(9)}  ${frame.canvasPast ? "+" + frame.canvasPast.toFixed(1) : "-"}`,
-        );
-        lines.push(
-          `      canvas wraps ${frame.lines} line(s) at ${frame.colW.toFixed(1)} pt: ${frame.lineWidths
-            .map((width) => width.toFixed(1))
-            .join(", ")}` + (frame.canvasPast ? `; the canvas paints ${frame.canvasPast.toFixed(1)} pt past the frame` : ""),
-        );
-        lines.push(`      DOM lines: ${frame.domLineWidths.join(", ")}`);
-      }
-    } else {
-      lines.push("");
-      lines.push(`No line is drawn past its frame: the widest of ${all.length} text frame(s) stays inside.`);
-    }
-
-    const report = `${lines.join("\n")}\n`;
-    await Bun.write(join(target, "fit-report.txt"), report);
-    console.log(`\n${report.trimEnd()}`);
+    // The decision and the report text live in src/format/fitReport.ts, so
+    // `bun test` runs this same path on made-up frames.
+    const report = fitReport({
+      name,
+      pageW: measured.pageW,
+      pageH: measured.pageH,
+      pages: measured.pages,
+    });
+    const reportText = report.text;
+    await Bun.write(join(target, "fit-report.txt"), reportText);
+    console.log(`\n${reportText.trimEnd()}`);
 
     const sheet = (await evaluate(cdp, "window.__pressworkFit.buildSheet()")) as SheetResult;
     console.log(`\nText past the edge in ${sheet.wide} frame(s).`);
@@ -407,14 +290,8 @@ async function run(): Promise<number> {
     await Bun.write(sheetPath, Buffer.from(screenshot.data, "base64"));
     console.log(`\nSheet:  ${sheetPath}`);
     console.log(`Report: ${join(target, "fit-report.txt")}`);
-    if (mismatches || wide.length) {
-      const parts: string[] = [];
-      if (mismatches) parts.push(`${mismatches} shrunk frame(s) do not fit in the editor, though the PNG does.`);
-      if (wide.length) parts.push(`${wide.length} frame(s) cut text at the right edge.`);
-      console.error(`\n${parts.join(" ")}`);
-      return 1;
-    }
-    return 0;
+    if (report.exitCode) console.error(`\n${report.problems.join(" ")}`);
+    return report.exitCode;
   } finally {
     await cleanup();
   }

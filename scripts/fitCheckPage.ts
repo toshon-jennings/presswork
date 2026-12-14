@@ -11,51 +11,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { PageView } from "../src/components/PageView";
 import { exportPagePng } from "../src/export/png";
 import { importPub } from "../src/format/pub/index";
-import { fitText, layoutRight, objectTextMetrics, runFont, runSize } from "../src/format/textRender";
+import { canvasPast, isCut, TOO_TALL_PT, type FrameCheck, type PageCheck } from "../src/format/fitReport";
+import { fitText, objectTextMetrics, runFont, runSize } from "../src/format/textRender";
 import { parseRichText } from "../src/model/html";
 import type { Doc, Page, TextObject } from "../src/model/types";
-
-interface FrameCheck {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  setSize: number;
-  fitScale: number;
-  /** True when the height, not just the width, made the text shrink. */
-  shrunk: boolean;
-  /** How far the rightmost DOM text line passes the body's right edge, in pt. */
-  pastRight: number;
-  /** The widest DOM text line, in pt. */
-  widestLine: number;
-  /** How far the canvas layout draws past the frame's right edge, in pt. */
-  canvasPast: number;
-  boxH: number;
-  /** Height the canvas lays the fitted text out at: what the PNG paints. */
-  canvasHeight: number;
-  /** Height the editor DOM actually gives the fitted text. */
-  editorHeight: number;
-  editorFont: number;
-  lines: number;
-  /** Width the canvas wrapped the text at. */
-  colW: number;
-  /** Width the editor DOM gave the text body. */
-  bodyWidth: number;
-  /** Canvas line widths, for a wrapping mismatch. */
-  lineWidths: number[];
-  /** Line widths the browser actually laid out, when they differ. */
-  domLineWidths: number[];
-  /** Font the DOM paints the first run with, and the font the canvas asks for. */
-  domFont: string;
-  canvasFont: string;
-}
-
-interface PageCheck {
-  index: number;
-  frames: FrameCheck[];
-}
 
 interface SheetResult {
   width: number;
@@ -185,7 +144,6 @@ function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement): Fr
   const fitted = fitText(paragraphs, obj, colW, columns, boxH);
   const body = bodyEl.getBoundingClientRect();
   const overflow = domOverflow(bodyEl, clipRight(frameEl, bodyEl));
-  const canvasPast = Math.max(0, Math.round((layoutRight(fitted.layout, obj) - (obj.x + obj.w)) * 10) / 10);
   return {
     id: obj.id,
     name: obj.name,
@@ -198,7 +156,7 @@ function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement): Fr
     shrunk: fitted.scale !== 1,
     pastRight: overflow.pastRight,
     widestLine: overflow.widest,
-    canvasPast,
+    canvasPast: canvasPast(fitted.layout, obj),
     boxH,
     canvasHeight: fitted.layout.maxColumnHeight,
     editorHeight: body.height,
@@ -280,11 +238,11 @@ async function buildSheet(): Promise<SheetResult> {
       const bodyEl = frameEl?.querySelector<HTMLElement>(".text-body") ?? null;
       if (!frameEl || !bodyEl) continue;
       const frame = checkOf(obj, frameEl, bodyEl);
-      const cut = frame.pastRight > 1 || frame.canvasPast > 1;
+      const cut = isCut(frame);
       if (!frame.shrunk && !cut) continue;
       if (frame.shrunk) shrunk++;
       if (cut) wide++;
-      if (frame.editorHeight > frame.boxH + 1) overflows++;
+      if (frame.editorHeight > frame.boxH + TOO_TALL_PT) overflows++;
 
       const row = document.createElement("div");
       row.style.cssText = "margin-bottom:22px;display:flex;flex-direction:column;gap:6px;";
