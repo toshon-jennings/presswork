@@ -256,6 +256,21 @@ export function layoutRight(layout: TextLayout, obj: TextObject): number {
 }
 
 /**
+ * Points the layout paints past the frame's right edge, 0 when it stays inside.
+ * The layout breaks long words, so only a glyph wider than its column reaches
+ * this, and no smaller size can save it except a smaller font.
+ */
+export function pastRightEdge(layout: TextLayout, obj: TextObject): number {
+  return Math.max(0, layoutRight(layout, obj) - (obj.x + obj.w));
+}
+
+/**
+ * How far a line may pass a frame edge and still count as inside it, in pt.
+ * A frame clips text only once the line is this far past the edge.
+ */
+export const PAST_EDGE_PT = 1;
+
+/**
  * Smallest share of the set size that shrink-to-fit will use. Below this the
  * text is unreadable, so the frame keeps clipping and the report says so.
  */
@@ -268,7 +283,7 @@ export interface FittedText {
   obj: TextObject;
   paragraphs: TextParagraph[];
   layout: TextLayout;
-  /** True when even `MIN_FIT_SCALE` overflows, so the frame still clips. */
+  /** True when even `MIN_FIT_SCALE` still cuts the text: too tall, or too wide. */
   clipped: boolean;
 }
 
@@ -299,9 +314,12 @@ function scaledText(
 
 /**
  * Shrinks the text until it fits the frame, the way Publisher's autofit does,
- * and lays it out at that size. It never grows text: a frame with room to spare
- * keeps its set size. A frame that still overflows at `MIN_FIT_SCALE` comes
- * back at that scale so the caller can report the clipped lines.
+ * and lays it out at that size. A frame fits when every line box and its
+ * descender is inside the box and no line ends past the frame's right edge, so
+ * a glyph wider than its column shrinks instead of being cut. It never grows
+ * text: a frame with room to spare keeps its set size. A frame that still
+ * overflows at `MIN_FIT_SCALE` comes back at that scale so the caller can
+ * report the clipped lines.
  */
 export function fitText(
   paragraphs: TextParagraph[],
@@ -314,8 +332,10 @@ export function fitText(
   const at = (scale: number): FittedText => {
     const scaled = scaledText(paragraphs, obj, scale);
     const layout = layoutText(scaled.paragraphs, scaled.obj, colW, columns);
-    // No tolerance: a fitted frame holds every line box and its descender.
-    const clipped = layout.maxColumnHeight > boxH;
+    // No height tolerance: a fitted frame holds every line box and its
+    // descender. The width allows the same 1 pt of rounding as the fit check,
+    // so a line that ends on the edge still counts as inside.
+    const clipped = layout.maxColumnHeight > boxH || pastRightEdge(layout, scaled.obj) > PAST_EDGE_PT;
     return { scale, obj: scaled.obj, paragraphs: scaled.paragraphs, layout, clipped };
   };
 

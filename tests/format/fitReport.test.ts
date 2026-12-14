@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PAST_EDGE_PT, canvasPast, fitReport, isCut, type FrameCheck } from "../../src/format/fitReport";
-import { layoutText, objectTextMetrics } from "../../src/format/textRender";
+import { fitText, layoutText, objectTextMetrics } from "../../src/format/textRender";
 import { textObject } from "../../src/model/doc";
 import type { TextParagraph } from "../../src/model/html";
 import { DEFAULT_TEXT_STYLE } from "../../src/model/types";
@@ -123,6 +123,40 @@ describe("fit check report", () => {
     expect(report.exitCode).toBe(1);
     expect(report.text).toContain("+3.2 pt");
     expect(report.text).toContain("canvas wraps 1 line(s) at 20.0 pt");
+  });
+
+  test("the fit shrinks a wide glyph, so the check stays quiet about that frame", () => {
+    // The same frame as above, one size smaller: the fit now reads the right
+    // edge, so it shrinks the glyph inside the frame and the check passes.
+    const obj = textObject({
+      html: "<p></p>",
+      x: 100,
+      y: 50,
+      w: 20,
+      h: 200,
+      style: { ...STYLE, fontSize: 60 },
+    });
+    const metrics = objectTextMetrics(obj);
+    const fitted = fitText(plain("W"), obj, metrics.colW, metrics.columns, metrics.boxH);
+    expect(fitted.scale).toBeLessThan(1);
+    expect(fitted.clipped).toBe(false);
+    // The fit allows the check's own 1 pt margin, so the line may end that far
+    // past the edge without the check calling it cut.
+    expect(canvasPast(fitted.layout, fitted.obj)).toBeLessThanOrEqual(PAST_EDGE_PT);
+    expect(canvasPast(fitted.layout, fitted.obj)).toBeLessThan(glyphFrame().canvasPast);
+    const frame = frameOf({
+      setSize: obj.style.fontSize,
+      fitScale: fitted.scale,
+      shrunk: true,
+      canvasPast: canvasPast(fitted.layout, fitted.obj),
+      widestLine: Math.round(fitted.layout.lines[0].line.width * 10) / 10,
+      lineWidths: fitted.layout.lines.map((entry) => entry.line.width),
+      domLineWidths: fitted.layout.lines.map((entry) => entry.line.width),
+    });
+    expect(isCut(frame)).toBe(false);
+    const report = fitReport({ name: "Test.pub", pageW: 600, pageH: 800, pages: [{ index: 0, frames: [frame] }] });
+    expect(report.wide).toBe(0);
+    expect(report.exitCode).toBe(0);
   });
 
   test("a line inside the frame's edge leaves the check at exit 0", () => {

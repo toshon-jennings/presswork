@@ -40,7 +40,9 @@ then open the files the current step names. Old conversations are not needed.
   when its widest line reached within 1 pt of the column with height to spare.
   That was a guess. The test it needed is a slightly larger size: at 2% larger
   the height already overflows, because `fitText` picks the largest size that
-  fits, so the width alone never sets the size. Asked with no wrapping instead,
+  fits, so for text the layout can wrap the width alone never sets the size.
+  Only a glyph wider than its column does, and shrink-to-fit now handles that
+  case itself (next bullet). Asked with no wrapping instead,
   the probe named 7 of the 9 shrunk frames, with numbers such as 321.9 pt of
   text against a 96.6 pt column and 30.2 pt of height in a 70.8 pt frame, and a
   whole paragraph is not a line. So the check no longer claims a width cause.
@@ -57,6 +59,17 @@ then open the files the current step names. Old conversations are not needed.
   inside the edge, which must leave the check at exit 0. No file in hand has
   such a line, so the failure path has run on made-up frames and in the sample's
   clean case, never on a real `.pub` that has a wide line.
+- **Shrink-to-fit reads the width too.** `fitText` counts a size as fitting only
+  when the laid-out text is no taller than the box and no line ends more than
+  `PAST_EDGE_PT` (1 pt) past the frame's right edge, so a glyph wider than its
+  column shrinks until it sits inside instead of being cut at the edge. The
+  search is the same bisection with one more test in it, so it still picks the
+  largest size that fits both ways. `tests/format/textFit.test.ts` covers a "W"
+  in a 20 pt column: at one size it shrinks and stays inside, and 2% larger
+  puts it past the edge again; at a size 5 times the column no smaller font down
+  to the 50% floor holds it, so it comes back clipped and the check names the
+  frame as a wide line. The
+  editor, PNG and PDF all paint from this one result, so they shrink together.
 - On `SampleNewsletter.pub` (13 Dec 2026) 58 text frames were measured, no line
   is drawn past its frame, and the check exits 0.
 - `SampleNewsletter.pub` has 9 shrunk text frames and 1 shrunk placeholder. All
@@ -472,14 +485,13 @@ where it reported 10 placeholders.
 Nothing numbered is left that does not need a new real file: step 1's corpus
 is the gate for the rest (a real EMF, a real TIFF, a table file, a non-empty
 master page). The items under "Small follow-ups" that need no new file are
-horizontal fitting (the check reports it, the layout does not do it), the stale
-HTML in a frame being edited, and the `tests/` typecheck.
+the stale HTML in a frame being edited and the `tests/` typecheck.
 
 ## Small follow-ups worth folding into a later step
 
-- Horizontal overflow is reported but not fitted. `bun run fitcheck` fails when
-  a line is drawn past the frame edge; the layout still wraps and shrinks the
-  text, and never widens or reflows a frame.
+- Horizontal overflow now shrinks the text (`fitText` reads the right edge
+  against `PAST_EDGE_PT`). The layout still never widens or reflows a frame, so
+  a glyph past the edge at the 50% floor keeps clipping and the check says so.
 - Cell fills and rules, and the TCD cell ends, wait on a real table fixture.
 - While a frame is edited, `EditableText` keeps the HTML it captured at mount, so
   an inline heading size stays at the old value until blur. A table cell has the

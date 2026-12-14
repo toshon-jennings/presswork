@@ -7,10 +7,11 @@
  * `bun test` runs the same decision and the same report on made-up frames.
  */
 import type { TextObject } from "../model/types";
-import { layoutRight, type TextLayout } from "./textRender";
+import { PAST_EDGE_PT, pastRightEdge, type TextLayout } from "./textRender";
 
-/** How far text may pass a frame edge before it counts as cut, in pt. */
-export const PAST_EDGE_PT = 1;
+// The fit and the report must agree on the edge margin, so the constant lives
+// with the fit that shrinks the text; re-exported here for the callers.
+export { PAST_EDGE_PT };
 
 /** A shrunk frame is a fault when the editor is this much taller than the box. */
 export const TOO_TALL_PT = 1.1;
@@ -75,7 +76,7 @@ export interface FitReport {
  * reaches this; the DOM half catches a word the browser keeps whole.
  */
 export function canvasPast(layout: TextLayout, obj: TextObject): number {
-  return Math.max(0, Math.round((layoutRight(layout, obj) - (obj.x + obj.w)) * 10) / 10);
+  return Math.round(pastRightEdge(layout, obj) * 10) / 10;
 }
 
 /** True when either side of the check draws a line past the frame's right edge. */
@@ -91,8 +92,9 @@ export function wideFrames(pages: PageCheck[]): { page: number; frame: FrameChec
 export function fitReport(input: { name: string; pageW: number; pageH: number; pages: PageCheck[] }): FitReport {
   const all = input.pages.flatMap((entry) => entry.frames.map((frame) => ({ page: entry.index + 1, frame })));
   const shrunk = all.filter((entry) => entry.frame.shrunk);
-  // A line wider than the body is cut at the frame edge, exactly like a
-  // frame too short for its text, but shrink-to-fit only looks at height.
+  // A line wider than the body is cut at the frame edge, exactly like a frame
+  // too short for its text. Shrink-to-fit reads the width too, so this list
+  // holds only a frame that still passes its edge at the 50% floor.
   const wide = wideFrames(input.pages);
   const lines: string[] = [
     `Shrink-to-fit check — ${input.name}`,

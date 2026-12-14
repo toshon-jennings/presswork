@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MIN_FIT_SCALE, fitText, layoutRight, layoutText, objectTextMetrics } from "../../src/format/textRender";
+import { MIN_FIT_SCALE, PAST_EDGE_PT, fitText, layoutRight, layoutText, objectTextMetrics, pastRightEdge } from "../../src/format/textRender";
 import { textObject } from "../../src/model/doc";
 import { DEFAULT_TEXT_STYLE } from "../../src/model/types";
 import type { TextParagraph } from "../../src/model/html";
@@ -122,12 +122,41 @@ describe("shrink to fit", () => {
     expect(Math.max(...layout.lines.map((entry) => entry.line.width))).toBeLessThanOrEqual(metrics.colW);
   });
 
+  test("a glyph wider than its column shrinks instead of being cut", () => {
+    // Publisher shrinks a frame that cannot hold its text, so the fit must read
+    // the right edge too. One glyph is the only line that can pass it, because
+    // the layout breaks long words.
+    const obj = textObject({ html: "<p></p>", x: 100, w: 20, h: 200, style: { ...STYLE, fontSize: 60 } });
+    const metrics = objectTextMetrics(obj);
+    const fitted = fitText(plain("W"), obj, metrics.colW, metrics.columns, metrics.boxH);
+    expect(fitted.scale).toBeLessThan(1);
+    expect(fitted.scale).toBeGreaterThanOrEqual(MIN_FIT_SCALE);
+    expect(fitted.clipped).toBe(false);
+    expect(pastRightEdge(fitted.layout, fitted.obj)).toBeLessThanOrEqual(PAST_EDGE_PT);
+    // A size 2% larger puts the glyph past the edge again, so the size the fit
+    // picked is the largest that keeps the line inside.
+    const bigger = fitText(plain("W"), obj, metrics.colW, metrics.columns, metrics.boxH, fitted.scale * 1.02);
+    expect(pastRightEdge(bigger.layout, bigger.obj)).toBeGreaterThan(PAST_EDGE_PT);
+  });
+
+  test("a glyph still past the edge at the floor comes back clipped", () => {
+    // No size down to 50% holds this glyph, so the frame keeps cutting it and
+    // the fit check names it instead of the layout hiding the fault.
+    const obj = textObject({ html: "<p></p>", x: 100, w: 20, h: 200, style: { ...STYLE, fontSize: 100 } });
+    const metrics = objectTextMetrics(obj);
+    const fitted = fitText(plain("W"), obj, metrics.colW, metrics.columns, metrics.boxH);
+    expect(fitted.scale).toBe(MIN_FIT_SCALE);
+    expect(fitted.clipped).toBe(true);
+    expect(pastRightEdge(fitted.layout, fitted.obj)).toBeGreaterThan(PAST_EDGE_PT);
+  });
+
   test("a slightly larger size never fits the height, so no shrink comes from the width alone", () => {
     // The old report called a frame "too narrow" when its fitted line reached
     // the column and the box had height to spare. The test it lacked: grow the
     // text a little and ask whether the height still fits. It never does,
-    // because fitText picks the largest size that fits, so the width alone
-    // never sets the size and that list said nothing a reader could act on.
+    // because fitText picks the largest size that fits, so for text the layout
+    // can wrap the width alone never sets the size and that list said nothing a
+    // reader could act on. Only a glyph wider than its column does (above).
     const obj = textObject({ html: "<p></p>", w: 200, h: 48, style: STYLE });
     const metrics = objectTextMetrics(obj);
     const paragraphs = paragraph(60);
