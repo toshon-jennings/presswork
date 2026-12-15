@@ -2165,32 +2165,20 @@ button:disabled {
   max-height: min(88vh, 820px);
   background: var(--surface);
   border-radius: 2px;
-  box-shadow: 0 28px 70px rgba(25, 18, 10, 0.34);
-  border: 1px solid var(--line);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--line-strong);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: modal-in 0.18s ease both;
-}
-
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 .modal-head {
-  padding: 16px 18px 13px;
-  border-bottom: 1px solid var(--line);
+  padding: 16px 12px 13px 18px;
+  border-bottom: 1px solid var(--line-strong);
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  background: linear-gradient(var(--surface-raised), var(--surface-2));
+  background: var(--surface);
 }
 
 .modal-head h2 {
@@ -2209,11 +2197,21 @@ button:disabled {
 
 .modal-head .icon-btn {
   margin-left: auto;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-top: -3px;
 }
 
 .modal-body {
   padding: 16px 18px;
   overflow-y: auto;
+}
+
+.modal .switch,
+.modal .switch .knob,
+.modal .report-issue .dot {
+  border-radius: 2px;
 }
 
 .modal-foot {
