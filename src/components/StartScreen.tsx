@@ -93,7 +93,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, onRestore }: StartSc
             <Icon name="file" size={17} /> Recent
           </button>
           <span className="start-rail-note">
-            <Icon name="lock" size={13} /> Files stay on this computer.
+            <Icon name="lock" size={13} /> Files stay local.
           </span>
         </nav>
 
