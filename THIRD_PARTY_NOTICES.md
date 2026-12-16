@@ -56,13 +56,13 @@ shapes and widths. The files are the static TrueType cuts served by Google
 Fonts, in `public/fonts`, and each family is under the SIL Open Font License
 1.1 (a copy is in `public/fonts/OFL.txt`):
 
-| Family | Author | Source |
-| --- | --- | --- |
-| Inter | Rasmus Andersson | https://fonts.google.com/specimen/Inter |
-| Playfair Display | Claus Eggers Sørensen | https://fonts.google.com/specimen/Playfair+Display |
-| Source Serif 4 | Frank Grießhammer (Adobe) | https://fonts.google.com/specimen/Source+Serif+4 |
-| Archivo Black | Omnibus-Type | https://fonts.google.com/specimen/Archivo+Black |
-| Space Mono | Colophon Foundry | https://fonts.google.com/specimen/Space+Mono |
+| Family | Author | Source | Files |
+| --- | --- | --- | --- |
+| Inter | Rasmus Andersson | https://fonts.google.com/specimen/Inter | Inter-Regular, Inter-Medium, Inter-SemiBold, Inter-Bold, Inter-Italic |
+| Playfair Display | Claus Eggers Sørensen | https://fonts.google.com/specimen/Playfair+Display | PlayfairDisplay-Regular, PlayfairDisplay-Bold, PlayfairDisplay-Black, PlayfairDisplay-Italic |
+| Source Serif 4 | Frank Grießhammer (Adobe) | https://fonts.google.com/specimen/Source+Serif+4 | SourceSerif4-Regular, SourceSerif4-SemiBold, SourceSerif4-Italic |
+| Archivo Black | Omnibus-Type | https://fonts.google.com/specimen/Archivo+Black | ArchivoBlack-Regular |
+| Space Mono | Colophon Foundry | https://fonts.google.com/specimen/Space+Mono | SpaceMono-Regular, SpaceMono-Bold |
 
 The copyright line for each family is on its Google Fonts page. The fonts are
 shipped unmodified, and they are used here only as fonts.

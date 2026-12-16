@@ -126,21 +126,23 @@ time.
 
 ### 4.1 Self-hosting the fonts — done 16 Dec 2026
 
-- The app already shipped 12 OFL TrueType faces in `public/fonts/` (used by PDF
-  export via `src/export/pdfFonts.ts`): Inter Regular/Bold/Italic, Playfair
-  Display Regular/Bold/Italic, Source Serif 4 Regular/SemiBold/Italic, Archivo
+- The app ships 15 OFL TrueType faces in `public/fonts/` (the 12 PDF faces
+  plus Inter Medium/SemiBold and Playfair Display Black for the screen weights):
+  Inter Regular/Medium/SemiBold/Bold/Italic, Playfair Display
+  Regular/Bold/Black/Italic, Source Serif 4 Regular/SemiBold/Italic, Archivo
   Black Regular, Space Mono Regular/Bold.
 - `index.html` used to load Google Fonts over the network. The two `preconnect`
   links and the Google Fonts stylesheet are removed.
-- `src/styles.css` now declares local `@font-face` rules for all 12 files with
+- `src/styles.css` declares local `@font-face` rules for all 15 files with
   `font-display: swap`. Vite rewrites the font URLs to `../fonts/...` in the
   built CSS, so they resolve under the app's own path.
-- **Remaining weight difference:** the old Google request included Inter 500
-  and 600 and Playfair Display 900, but no files exist for those weights. The
-  browser now uses the nearest shipped weight (Inter 500 → 400, Inter 600 →
-  700, Playfair 900 → 700). To get exact parity, add the missing OFL static
-  faces to `public/fonts/`, `src/styles.css`, `PDF_FONT_FILES` and
-  `THIRD_PARTY_NOTICES.md`.
+- **Weights match the old Google Fonts request (done 16 Dec 2026):** added
+  `Inter-Medium.ttf` (500), `Inter-SemiBold.ttf` (600) and
+  `PlayfairDisplay-Black.ttf` (900), static TrueType cuts from Google Fonts
+  with the same font versions as the files already shipped. Added the matching
+  `@font-face` rules and listed every file in `THIRD_PARTY_NOTICES.md`. PDF
+  embedding still carries the four styles it uses (normal/bold/italic); the new
+  faces are for the screen weights.
 - **Why:** no third-party request at load, works offline, matches the fonts
   embedded in PDF export, and makes a strict `font-src 'self'` CSP possible.
 
@@ -243,9 +245,9 @@ time.
 
 Ordered by value:
 
-1. ~~**Self-host fonts** in `index.html` / CSS~~ — **done 16 Dec 2026**.
-   Remaining if exact parity is needed: add Inter 500/600 and Playfair
-   Display 900 static faces and list them in `THIRD_PARTY_NOTICES.md`.
+1. ~~**Self-host fonts** in `index.html` / CSS~~ — **done 16 Dec 2026**;
+   Inter 500/600 and Playfair Display 900 faces added and listed in
+   `THIRD_PARTY_NOTICES.md`.
 2. ~~**Add the CSP** as a `<meta>` policy with the theme-script hash and
    `_headers`~~ — **done 16 Dec 2026**; verified in headless Chrome (boot,
    fonts, images, worker import, PDF/PNG export, no violations).
