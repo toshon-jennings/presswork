@@ -2,6 +2,7 @@ import { parseRichText, type TextRun } from "../model/html";
 import type { Doc, FillStyle, Page, ShapeObject, TableObject, TextObject } from "../model/types";
 import { hexToRgba } from "../model/render";
 import { cellObjects, placedCells } from "../format/tableLayout";
+import { safeImageSrc } from "../lib/files";
 import {
   fitText,
   justifyExtra,
@@ -371,8 +372,10 @@ export async function exportPagePng(doc: Doc, pageIndex: number, requestedScale 
     }
 
     if (obj.kind === "image") {
+      const src = safeImageSrc(obj.src);
+      if (!src) continue;
       try {
-        const img = await loadImage(obj.src);
+        const img = await loadImage(src);
         drawImageCover(ctx, img, obj);
       } catch {
         // skip broken image

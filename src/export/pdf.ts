@@ -5,6 +5,7 @@ import { cellObjects, placedCells } from "../format/tableLayout";
 import { closestFamily } from "../model/fonts";
 import { localFonts } from "../format/localFonts";
 import { embedFonts, resolveFace, type EmbeddedFonts } from "./pdfFonts";
+import { safeImageSrc } from "../lib/files";
 import {
   fitText,
   justifyExtra,
@@ -115,7 +116,9 @@ function roundedRectPath(
 }
 
 async function prepareImage(src: string, obj: Extract<SceneObject, { kind: "image" }>): Promise<PreparedImage | null> {
-  const img = await loadImage(src);
+  const safeSrc = safeImageSrc(src);
+  if (!safeSrc) return null;
+  const img = await loadImage(safeSrc);
   const iw = img.naturalWidth || 300;
   const ih = img.naturalHeight || 200;
   const rad = (obj.rotation * Math.PI) / 180;

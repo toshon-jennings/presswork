@@ -10,9 +10,71 @@ import {
   uid,
 } from "../model/doc";
 import type { Doc, ImageObject, SceneObject, ShapeKind, TextObject } from "../model/types";
+import { normalizeDoc } from "../format/project";
 
 const STORAGE_KEY = "presswork.draft.v1";
+export const RECENT_KEY = "presswork.recent.v1";
+export const RECENT_LIMIT = 5;
 const HISTORY_LIMIT = 60;
+export const SAVE_FULL_MESSAGE =
+  "Browser storage is full, so the draft was not saved. Save the publication as a .presswork file to keep your changes.";
+
+export function partialDraftMessage(count: number): string {
+  return `Browser storage is full. The draft was saved without ${count} large picture${count === 1 ? "" : "s"}. Save a .presswork file to keep the full document.`;
+}
+
+export interface DraftSaveResult {
+  ok: boolean;
+  skippedPictures: number;
+}
+
+/** A picture whose data URL is larger than this is left out of a full draft. */
+const DRAFT_OMIT_IMAGE_CHARS = 256 * 1024;
+
+export function storeDraft(doc: Doc, savedAt: number, recentId?: string | null): DraftSaveResult {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ doc, savedAt, recentId }));
+    return { ok: true, skippedPictures: 0 };
+  } catch {
+    // Storage is full. Try again after leaving out the largest pictures.
+  }
+  const large: Array<{ id: string; length: number }> = [];
+  for (const page of doc.pages) {
+    for (const obj of page.objects) {
+      if (obj.kind === "image" && obj.src.length > DRAFT_OMIT_IMAGE_CHARS) {
+        large.push({ id: obj.id, length: obj.src.length });
+      }
+    }
+  }
+  large.sort((a, b) => b.length - a.length);
+  if (!large.length) return { ok: false, skippedPictures: 0 };
+  const omitted = new Set<string>();
+  for (const item of large) {
+    omitted.add(item.id);
+    const trimmed: Doc = {
+      ...doc,
+      pages: doc.pages.map((page) => ({
+        ...page,
+        objects: page.objects.filter((obj) => !omitted.has(obj.id)),
+      })),
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ doc: trimmed, savedAt, recentId }));
+      return { ok: true, skippedPictures: omitted.size };
+    } catch {
+      // Still full: leave out the next largest picture.
+    }
+  }
+  return { ok: false, skippedPictures: 0 };
+}
+
+export interface RecentProject {
+  id: string;
+  title: string;
+  pageCount: number;
+  savedAt: number;
+  doc: Doc;
+}
 
 export interface ViewPrefs {
   rulers: boolean;
@@ -43,10 +105,13 @@ export interface EditorApi {
   view: ViewPrefs;
   dirty: boolean;
   savedAt: number | null;
+  saveError: string | null;
+  saveErrorKind: "failed" | "partial" | null;
   hasDraft: boolean;
+  recents: RecentProject[];
   canUndo: boolean;
   canRedo: boolean;
-  setDoc: (doc: Doc | null, opts?: { resetHistory?: boolean; zoom?: number }) => void;
+  setDoc: (doc: Doc | null, opts?: { resetHistory?: boolean; zoom?: number; recentId?: string; savedAt?: number }) => void;
   apply: (mutator: (draft: Doc) => void, opts?: { history?: boolean; dirty?: boolean }) => void;
   preview: (mutator: (draft: Doc) => void) => void;
   commitFrom: (before: Doc) => void;
@@ -76,22 +141,91 @@ export interface EditorApi {
   bringForward: (front?: boolean) => void;
   sendBackward: (back?: boolean) => void;
   clearDraft: () => void;
-  markSaved: () => void;
+  markSaved: (opts?: { recentId?: string }) => void;
 }
 
-function loadDraft(): Doc | null {
+export function loadDraftRecord(): { doc: Doc; savedAt: number; recentId?: string } | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { doc?: Doc };
+    const parsed = JSON.parse(raw) as { doc?: Doc; savedAt?: number; recentId?: string };
     if (!parsed.doc || !Array.isArray(parsed.doc.pages) || !parsed.doc.pages.length) return null;
-    return parsed.doc;
+    const doc = normalizeDoc(parsed.doc);
+    if (!doc.pages.length) return null;
+    return {
+      doc,
+      savedAt: typeof parsed.savedAt === "number" && Number.isFinite(parsed.savedAt) ? parsed.savedAt : Date.now(),
+      recentId: typeof parsed.recentId === "string" ? parsed.recentId : undefined,
+    };
   } catch {
     return null;
   }
 }
 
+function loadDraft(): Doc | null {
+  return loadDraftRecord()?.doc ?? null;
+}
+
+export function loadRecents(): RecentProject[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const out: RecentProject[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as Partial<RecentProject>;
+      if (typeof entry.id !== "string" || !entry.doc) continue;
+      if (!Array.isArray(entry.doc.pages) || !entry.doc.pages.length) continue;
+      let doc: Doc;
+      try {
+        doc = normalizeDoc(entry.doc);
+      } catch {
+        continue;
+      }
+      if (!doc.pages.length) continue;
+      out.push({
+        id: entry.id,
+        title: typeof entry.title === "string" && entry.title.trim() ? entry.title : "Untitled publication",
+        pageCount: doc.pages.length,
+        savedAt: typeof entry.savedAt === "number" && Number.isFinite(entry.savedAt) ? entry.savedAt : Date.now(),
+        doc,
+      });
+    }
+    return out.slice(0, RECENT_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function persistRecents(list: RecentProject[]): RecentProject[] {
+  let next = list.slice(0, RECENT_LIMIT);
+  while (next.length) {
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      return next;
+    } catch {
+      // Storage full: drop the oldest entry and try again.
+      next = next.slice(0, -1);
+    }
+  }
+  try {
+    localStorage.removeItem(RECENT_KEY);
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
 export function useEditor(): EditorApi {
+  const recentsRef = useRef<RecentProject[]>([]);
+  const activeRecentId = useRef<string | null>(null);
+  const [recents, setRecents] = useState<RecentProject[]>(() => {
+    const loaded = loadRecents();
+    recentsRef.current = loaded;
+    return loaded;
+  });
   const [docState, setDocState] = useState<Doc | null>(null);
   const [past, setPast] = useState<Doc[]>([]);
   const [future, setFuture] = useState<Doc[]>([]);
@@ -102,27 +236,77 @@ export function useEditor(): EditorApi {
   const [view, setViewState] = useState<ViewPrefs>(DEFAULT_VIEW);
   const [dirty, setDirty] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveErrorKind, setSaveErrorKind] = useState<"failed" | "partial" | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
   const docRef = useRef<Doc | null>(null);
   const clipboard = useRef<SceneObject[]>([]);
   const saveTimer = useRef<number | null>(null);
-
-  useEffect(() => {
-    setHasDraft(loadDraft() !== null);
-  }, []);
 
   const setDocStateBoth = useCallback((next: Doc | null) => {
     docRef.current = next;
     setDocState(next);
   }, []);
 
+  const rememberRecent = useCallback(
+    (doc: Doc, opts?: { id?: string; savedAt?: number; replaceId?: string | null }) => {
+      const id = opts?.id ?? activeRecentId.current ?? uid("rc");
+      const replaceId = opts?.replaceId !== undefined ? opts.replaceId : activeRecentId.current;
+      let list = recentsRef.current;
+      if (replaceId && replaceId !== id) list = list.filter((entry) => entry.id !== replaceId);
+      const entry: RecentProject = {
+        id,
+        title: doc.title.trim() || "Untitled publication",
+        pageCount: doc.pages.length,
+        savedAt: opts?.savedAt ?? Date.now(),
+        doc,
+      };
+      const next = persistRecents([entry, ...list.filter((item) => item.id !== id)]);
+      activeRecentId.current = id;
+      recentsRef.current = next;
+      setRecents(next);
+    },
+    [],
+  );
+
+  // Bring an existing autosaved draft into the recent list, keeping the draft
+  // key and its content as they were.
+  useEffect(() => {
+    const draft = loadDraftRecord();
+    setHasDraft(draft !== null);
+    if (!draft) return;
+    const draftId = draft.recentId ?? "draft";
+    if (recentsRef.current.some((entry) => entry.id === draftId)) {
+      activeRecentId.current = draftId;
+      return;
+    }
+    rememberRecent(draft.doc, { id: draftId, savedAt: draft.savedAt, replaceId: null });
+  }, [rememberRecent]);
+
   const clampPage = (d: Doc | null, index: number) => {
     if (!d) return 0;
     return Math.max(0, Math.min(d.pages.length - 1, index));
   };
 
+  const recordDraftSave = useCallback((result: DraftSaveResult, when: number) => {
+    if (!result.ok) {
+      setSaveError(SAVE_FULL_MESSAGE);
+      setSaveErrorKind("failed");
+      return;
+    }
+    setSavedAt(when);
+    setHasDraft(true);
+    if (result.skippedPictures > 0) {
+      setSaveError(partialDraftMessage(result.skippedPictures));
+      setSaveErrorKind("partial");
+    } else {
+      setSaveError(null);
+      setSaveErrorKind(null);
+    }
+  }, []);
+
   const setDoc = useCallback(
-    (next: Doc | null, opts?: { resetHistory?: boolean; zoom?: number }) => {
+    (next: Doc | null, opts?: { resetHistory?: boolean; zoom?: number; recentId?: string; savedAt?: number }) => {
       setDocStateBoth(next);
       setPast([]);
       setFuture([]);
@@ -132,16 +316,18 @@ export function useEditor(): EditorApi {
       setDirty(Boolean(next));
       if (opts?.zoom) setZoomState(opts.zoom);
       if (next) {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({ doc: next, savedAt: Date.now() }));
-          setSavedAt(Date.now());
-          setHasDraft(true);
-        } catch {
-          // Storage full or unavailable; editing still works.
+        const savedAt = opts?.savedAt ?? Date.now();
+        const recentId = opts?.recentId ?? uid("rc");
+        activeRecentId.current = recentId;
+        recordDraftSave(storeDraft(next, savedAt, recentId), savedAt);
+        if (opts?.recentId) {
+          rememberRecent(next, { id: recentId, savedAt, replaceId: null });
         }
+      } else {
+        activeRecentId.current = null;
       }
     },
-    [setDocStateBoth],
+    [setDocStateBoth, rememberRecent, recordDraftSave],
   );
 
   const apply = useCallback(
@@ -509,10 +695,23 @@ export function useEditor(): EditorApi {
     [apply, pageIndex, selection],
   );
 
-  const markSaved = useCallback(() => {
-    setDirty(false);
-    setSavedAt(Date.now());
-  }, []);
+  const markSaved = useCallback(
+    (opts?: { recentId?: string }) => {
+      const now = Date.now();
+      setDirty(false);
+      setSavedAt(now);
+      const current = docRef.current;
+      if (!current) return;
+      const nextId = opts?.recentId ?? activeRecentId.current ?? undefined;
+      const prevId = activeRecentId.current;
+      if (nextId && prevId && nextId !== prevId) {
+        rememberRecent(current, { id: nextId, savedAt: now, replaceId: prevId });
+      } else {
+        rememberRecent(current, { id: nextId, savedAt: now, replaceId: null });
+      }
+    },
+    [rememberRecent],
+  );
 
   const clearDraft = useCallback(() => {
     try {
@@ -529,18 +728,14 @@ export function useEditor(): EditorApi {
     if (!docForSave) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ doc: docForSave, savedAt: Date.now() }));
-        setSavedAt(Date.now());
-        setHasDraft(true);
-      } catch {
-        // ignore quota errors
-      }
+      const now = Date.now();
+      recordDraftSave(storeDraft(docForSave, now, activeRecentId.current), now);
+      rememberRecent(docForSave, { savedAt: now, replaceId: null });
     }, 700);
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
-  }, [docForSave]);
+  }, [docForSave, rememberRecent, recordDraftSave]);
 
   const page = useMemo(() => {
     if (!docState) return null;
@@ -575,7 +770,10 @@ export function useEditor(): EditorApi {
     view,
     dirty,
     savedAt,
+    saveError,
+    saveErrorKind,
     hasDraft,
+    recents,
     canUndo: past.length > 0,
     canRedo: future.length > 0,
     setDoc,

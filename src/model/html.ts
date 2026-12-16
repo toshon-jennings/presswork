@@ -15,6 +15,83 @@ export function textToHtml(text: string): string {
     .join("");
 }
 
+const ALLOWED_TAGS = new Set([
+  "P", "DIV", "BR", "SPAN", "B", "STRONG", "I", "EM", "U", "S", "SUB", "SUP",
+  "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "LI", "BLOCKQUOTE",
+]);
+
+/** Elements whose whole subtree is dropped, not unwrapped. */
+const DROP_TAGS = new Set([
+  "SCRIPT", "STYLE", "IFRAME", "FRAME", "FRAMESET", "OBJECT", "EMBED", "APPLET",
+  "SVG", "MATH", "TEMPLATE", "NOSCRIPT", "LINK", "META", "BASE", "FORM", "INPUT",
+  "TEXTAREA", "SELECT", "OPTION", "BUTTON", "IMG", "PICTURE", "VIDEO", "AUDIO",
+  "SOURCE", "TRACK", "CANVAS", "XMP", "PLAINTEXT",
+]);
+
+/** Inline styles the rich-text parser understands. Everything else is dropped. */
+const ALLOWED_STYLE_PROPERTIES = new Set([
+  "color", "font-family", "font-size", "font-weight", "font-style", "font-variant",
+  "letter-spacing", "line-height", "text-align", "text-decoration", "text-decoration-line",
+  "text-indent", "text-transform", "vertical-align",
+  "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+]);
+
+function sanitizeStyle(el: HTMLElement): string {
+  const out: string[] = [];
+  const style = el.style;
+  for (let i = 0; i < style.length; i++) {
+    const property = style[i];
+    if (!ALLOWED_STYLE_PROPERTIES.has(property)) continue;
+    const value = style.getPropertyValue(property).trim();
+    if (!value || value.length > 200) continue;
+    if (/[;{}\\<>]|url\s*\(|expression\s*\(|javascript:|@import|var\s*\(/i.test(value)) continue;
+    out.push(`${property}:${value}`);
+  }
+  return out.join(";");
+}
+
+function serializeNode(node: Node, out: string[], depth: number): void {
+  if (depth > 64) return;
+  if (node.nodeType === Node.TEXT_NODE) {
+    out.push(escapeHtml(node.nodeValue ?? ""));
+    return;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  const el = node as Element;
+  const tag = el.tagName.toUpperCase();
+  if (DROP_TAGS.has(tag)) return;
+  if (!ALLOWED_TAGS.has(tag)) {
+    for (const child of Array.from(el.childNodes)) serializeNode(child, out, depth + 1);
+    return;
+  }
+  if (tag === "BR") {
+    out.push("<br>");
+    return;
+  }
+  const name = tag.toLowerCase();
+  const style = sanitizeStyle(el as HTMLElement);
+  out.push(style ? `<${name} style="${escapeHtml(style)}">` : `<${name}>`);
+  for (const child of Array.from(el.childNodes)) serializeNode(child, out, depth + 1);
+  out.push(`</${name}>`);
+}
+
+/**
+ * Keeps only the formatting the editor understands and drops active content,
+ * event handlers, links, images and external references. Rich text comes from
+ * .pub files, .presswork files, the clipboard and local storage, so every
+ * path into the DOM passes through this. Outside a browser, all markup is
+ * escaped.
+ */
+export function sanitizeRichHtml(html: string): string {
+  if (typeof html !== "string" || !html) return "";
+  if (typeof DOMParser === "undefined" || typeof Node === "undefined") return escapeHtml(html);
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const out: string[] = [];
+  for (const child of Array.from(parsed.body.childNodes)) serializeNode(child, out, 0);
+  return out.join("");
+}
+
 export function htmlToPlain(html: string): string {
   if (typeof document === "undefined") {
     return html
@@ -29,7 +106,7 @@ export function htmlToPlain(html: string): string {
       .replace(/\n{3,}/g, "\n\n");
   }
   const el = document.createElement("div");
-  el.innerHTML = html;
+  el.innerHTML = sanitizeRichHtml(html);
   return el.innerText;
 }
 
@@ -149,7 +226,7 @@ function parseAlign(value: string): Align | null {
 export function parseRichText(html: string, baseAlign: Align = "left"): TextParagraph[] {
   if (typeof document === "undefined") return [emptyParagraph(baseAlign)];
   const root = document.createElement("div");
-  root.innerHTML = html;
+  root.innerHTML = sanitizeRichHtml(html);
 
   const paragraphs: TextParagraph[] = [];
   let current: TextParagraph = emptyParagraph(baseAlign);

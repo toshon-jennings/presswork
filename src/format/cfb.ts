@@ -30,7 +30,7 @@ export interface CfbContents {
 }
 
 function isEnd(sector: number): boolean {
-  return sector === END_OF_CHAIN || sector === FREE_SECT || sector >= MAX_REG_SECT;
+  return !Number.isSafeInteger(sector) || sector < 0 || sector === END_OF_CHAIN || sector === FREE_SECT || sector >= MAX_REG_SECT;
 }
 
 export function readCfb(bytes: Uint8Array): CfbContents {
@@ -45,8 +45,12 @@ export function readCfb(bytes: Uint8Array): CfbContents {
   const miniSectorShift = dv.getUint16(0x20, true);
   if (sectorShift !== 9 && sectorShift !== 12) throw new CfbError("Unsupported sector size.");
   const sectorSize = 1 << sectorShift;
+  if (miniSectorShift < 1 || miniSectorShift >= 31) throw new CfbError("Unsupported mini sector size.");
   const miniSectorSize = 1 << miniSectorShift;
-  const miniCutoff = dv.getUint32(0x38, true) || 4096;
+  if (miniSectorSize <= 0 || miniSectorSize >= sectorSize) throw new CfbError("Unsupported mini sector size.");
+  const rawMiniCutoff = dv.getUint32(0x38, true);
+  if (rawMiniCutoff > 1 << 20) throw new CfbError("Invalid mini stream cutoff.");
+  const miniCutoff = rawMiniCutoff || 4096;
   const firstDirSector = dv.getUint32(0x30, true);
   const firstMiniFatSector = dv.getUint32(0x3c, true);
   const numMiniFatSectors = dv.getUint32(0x40, true);
@@ -86,7 +90,9 @@ export function readCfb(bytes: Uint8Array): CfbContents {
   }
   if (!fat.length) throw new CfbError("Compound document has no allocation table.");
 
-  const chain = (start: number, limit = 200000): number[] => {
+  // A chain cannot hold more sectors than the file itself contains.
+  const maxFileSectors = Math.max(1, Math.floor(bytes.length / sectorSize));
+  const chain = (start: number, limit = Math.min(200000, maxFileSectors)): number[] => {
     const out: number[] = [];
     const seen = new Set<number>();
     let sector = start;
@@ -164,6 +170,9 @@ export function readCfb(bytes: Uint8Array): CfbContents {
   for (let i = 0; i + 4 <= miniFatData.length; i += 4) miniFat.push(mdv.getUint32(i, true));
 
   const readMini = (start: number, size: number, path: string): Uint8Array => {
+    if (!Number.isFinite(size) || size < 0 || size > miniStream.length) {
+      throw new CfbError(`Stream "${path}" is truncated: its mini stream holds ${miniStream.length} of ${size} bytes.`);
+    }
     const out = new Uint8Array(size);
     const seen = new Set<number>();
     let sector = start;
@@ -175,6 +184,7 @@ export function readCfb(bytes: Uint8Array): CfbContents {
       if (!chunk.length) break;
       out.set(chunk.subarray(0, Math.min(chunk.length, size - written)), written);
       written += miniSectorSize;
+      if (sector >= miniFat.length) break;
       sector = miniFat[sector];
     }
     if (written < size) {

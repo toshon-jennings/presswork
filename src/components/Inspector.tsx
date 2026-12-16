@@ -6,7 +6,15 @@ import { Icon } from "./Icon";
 import { ColorField, NumberInput, Section, SelectField, Toggle } from "./Controls";
 import { readImageFile } from "../lib/files";
 
-export function Inspector({ api, onPageSetup }: { api: EditorApi; onPageSetup: () => void }) {
+export function Inspector({
+  api,
+  onPageSetup,
+  notify,
+}: {
+  api: EditorApi;
+  onPageSetup: () => void;
+  notify: (message: string, kind?: "info" | "error") => void;
+}) {
   const { doc, page, pageIndex, selectedObjects } = api;
   const imageInput = useRef<HTMLInputElement>(null);
   if (!doc || !page) return null;
@@ -433,8 +441,8 @@ export function Inspector({ api, onPageSetup }: { api: EditorApi; onPageSetup: (
                 if (Math.abs(currentRatio - ratio) > 0.05) o.h = o.w / ratio;
               }
             });
-          } catch {
-            // ignore
+          } catch (err) {
+            notify(err instanceof Error ? err.message : "That picture could not be added.", "error");
           }
         }}
       />

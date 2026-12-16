@@ -1,3 +1,100 @@
+/* App fonts, served from the app's own files in public/fonts. */
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("/fonts/PlayfairDisplay-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("/fonts/PlayfairDisplay-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("/fonts/PlayfairDisplay-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("/fonts/SourceSerif4-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("/fonts/SourceSerif4-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("/fonts/SourceSerif4-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Archivo Black";
+  src: url("/fonts/ArchivoBlack-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Space Mono";
+  src: url("/fonts/SpaceMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Space Mono";
+  src: url("/fonts/SpaceMono-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Theme tokens. Every colour in the interface comes from this list; the page
    paper (--page-paper) is excluded on purpose, because it is the document. */
 :root {
@@ -2110,6 +2207,14 @@ button:disabled {
   background: #d28a3d;
 }
 
+.save-state.error {
+  color: #b33a2b;
+}
+
+.save-state.error .save-dot {
+  background: #b33a2b;
+}
+
 .status-bar .icon-btn {
   width: 22px;
   height: 22px;
@@ -2841,69 +2946,73 @@ p.report-hint {
   margin-top: 2px;
 }
 
-.recent-row {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
-  background: var(--card-glass);
-  text-align: left;
+.start-nav:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
-.recent-row:hover {
-  border-color: var(--control-border-hover);
-  background: var(--surface-raised);
+.start-nav:disabled:hover {
+  background: transparent;
+  color: var(--ink-soft);
 }
 
-.recent-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 2px;
-  background: var(--surface-soft);
-  color: var(--accent-dim);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-
-.recent-copy {
+.start-recent {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
+  gap: 10px;
+  scroll-margin-top: 26px;
 }
 
-.recent-copy strong {
-  font-size: 12px;
+.recent-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.recent-project-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-dim);
+  text-align: left;
   white-space: nowrap;
+}
+
+.recent-project-row:hover {
+  background: var(--surface-hover-soft);
+  color: var(--ink);
+}
+
+.recent-project-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
 }
 
-.recent-copy span {
+.recent-project-pages,
+.recent-project-date {
+  flex: none;
   font-size: 10px;
   color: var(--text-dim);
 }
 
-.recent-open {
+.recent-project-open {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 3px;
   font-size: 10px;
   font-weight: 500;
   color: var(--accent);
-  white-space: nowrap;
-}
-
-.recent-empty {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .start-info {
@@ -3164,5 +3273,80 @@ p.report-hint {
   }
   .file-side {
     display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Installed app window (Window Controls Overlay)                      */
+/* ------------------------------------------------------------------ */
+
+/* In an installed window the OS title bar is gone and the page fills its
+   place. The header becomes the title bar: its surface runs full width behind
+   the window controls (painted in theme-color, kept equal to --surface), while
+   its content stays inside the title bar area the browser reports. */
+@media (display-mode: window-controls-overlay) {
+  .start-header {
+    position: sticky;
+    top: env(titlebar-area-y, 0px);
+    z-index: 10;
+    height: env(titlebar-area-height, 32px);
+    padding-left: calc(env(titlebar-area-x, 0px) + 12px);
+    padding-right: max(12px, calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)));
+    -webkit-app-region: drag;
+    app-region: drag;
+    user-select: none;
+  }
+
+  .titlebar {
+    height: env(titlebar-area-height, 32px);
+    padding-left: calc(env(titlebar-area-x, 0px) + 10px);
+    padding-right: max(10px, calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)));
+    -webkit-app-region: drag;
+    app-region: drag;
+    user-select: none;
+  }
+
+  .start-header :is(button, input, select, textarea, a, summary, [tabindex], [role="button"]),
+  .titlebar :is(button, input, select, textarea, a, summary, [tabindex], [role="button"]) {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+
+  /* Keep the brand mark and icon buttons clear of the shorter title bar. */
+  .start-header .brand-mark,
+  .titlebar .brand-mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .start-header .brand-mark svg,
+  .titlebar .brand-mark svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .start-header .tb-icon,
+  .titlebar .tb-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  /* The document name and page size share one line in the shorter bar. */
+  .titlebar-doc {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .titlebar-doc input {
+    flex: 0 1 360px;
+    width: auto;
+    min-width: 0;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .start-rail {
+    top: calc(env(titlebar-area-height, 32px) + 22px);
   }
 }

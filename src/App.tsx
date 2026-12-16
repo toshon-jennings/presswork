@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useEditor } from "./state/useEditor";
+import { useEditor, type RecentProject } from "./state/useEditor";
 import { createDoc } from "./model/doc";
 import type { PubImportReport } from "./format/pub";
 import { importPubInWorker } from "./lib/pubImport";
-import { parseProject, serializeProject } from "./format/project";
-import { createSaver, downloadBlob, downloadDataUrl, safeFilename } from "./lib/files";
+import { normalizeDoc, parseProject, serializeProject } from "./format/project";
+import { checkDocumentSize, createSaver, downloadBlob, downloadDataUrl, safeFilename } from "./lib/files";
 import { exportPdf } from "./export/pdf";
 import { exportPagePng } from "./export/png";
 import { Ribbon, type RibbonTab } from "./components/Ribbon";
@@ -50,11 +50,24 @@ export default function App() {
     document.title = api.doc ? `${api.doc.title} — Presswork` : "Presswork — Desktop Publisher";
   }, [api.doc?.title]);
 
+  // Tell the user once when the autosaved draft stops fitting in browser storage.
+  const lastSaveError = useRef<string | null>(null);
+  useEffect(() => {
+    if (api.saveError && api.saveError !== lastSaveError.current) notify(api.saveError, "error");
+    lastSaveError.current = api.saveError;
+  }, [api.saveError, notify]);
+
   const loadFiles = useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files);
       const file = list[0];
       if (!file) return;
+      try {
+        checkDocumentSize(file.size, file.name);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : "That file is too large to open.", "error");
+        return;
+      }
       setBusy(`Opening ${file.name}…`);
       await new Promise((resolve) => setTimeout(resolve, 60));
       try {
@@ -88,7 +101,7 @@ export default function App() {
             },
           });
           saver.current.reset();
-          api.setDoc(result.doc);
+          api.setDoc(normalizeDoc(result.doc), { recentId: `pub:${file.name}` });
           api.markSaved();
           requestAnimationFrame(() => api.fitZoom());
           setModal({ kind: "import", report: result.report });
@@ -97,7 +110,7 @@ export default function App() {
           const text = new TextDecoder().decode(bytes);
           const doc = parseProject(text);
           saver.current.reset();
-          api.setDoc(doc);
+          api.setDoc(doc, { recentId: `file:${file.name}` });
           api.markSaved();
           requestAnimationFrame(() => api.fitZoom());
           notify(`Opened ${file.name}.`);
@@ -129,13 +142,13 @@ export default function App() {
     [api],
   );
 
-  const restoreDraft = useCallback(
-    (doc: ReturnType<typeof createDoc>) => {
+  const openRecent = useCallback(
+    (entry: RecentProject) => {
       saver.current.reset();
-      api.setDoc(doc);
+      api.setDoc(entry.doc, { recentId: entry.id, savedAt: entry.savedAt });
       requestAnimationFrame(() => api.fitZoom());
       setTab("home");
-      notify("Draft restored.");
+      notify(`Opened ${entry.title || "Untitled publication"}.`);
     },
     [api, notify],
   );
@@ -168,7 +181,7 @@ export default function App() {
       const outcome = await saver.current.save(blob, name);
       // A cancelled picker leaves the document unsaved, without a message.
       if (outcome.kind === "cancelled") return;
-      api.markSaved();
+      api.markSaved({ recentId: `file:${outcome.name}` });
       notify(`Saved ${outcome.name}`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "The file could not be saved.", "error");
@@ -365,8 +378,8 @@ export default function App() {
           />
           <div className="workbench">
             {api.view.pagePane && <PagePane api={api} />}
-            <Canvas api={api} onImageDropped={(src, size) => api.addImage(src, size)} />
-            {api.view.inspector && <Inspector api={api} onPageSetup={() => setModal({ kind: "pageSetup" })} />}
+            <Canvas api={api} onImageDropped={(src, size) => api.addImage(src, size)} notify={notify} />
+            {api.view.inspector && <Inspector api={api} onPageSetup={() => setModal({ kind: "pageSetup" })} notify={notify} />}
           </div>
           <StatusBar api={api} />
         </div>
@@ -375,7 +388,9 @@ export default function App() {
           onTemplate={startTemplate}
           onBlank={startBlank}
           onFiles={loadFiles}
-          onRestore={restoreDraft}
+          recents={api.recents}
+          hasDraft={api.hasDraft}
+          onRecent={openRecent}
         />
       )}
 

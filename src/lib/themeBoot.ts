@@ -6,6 +6,13 @@ export const THEME_STORAGE_KEY = "presswork.theme.v1";
 /** The attribute on <html> that the CSS reads. */
 export const THEME_ATTRIBUTE = "theme";
 
+/** The header surface for each theme. Keep it equal to --surface in styles.css;
+ *  the browser paints the installed window's caption buttons in this colour. */
+export const THEME_COLORS: Record<Theme, string> = {
+  light: "#fbf8f2",
+  dark: "#1c1a15",
+};
+
 export function isTheme(value: unknown): value is Theme {
   return value === "dark" || value === "light";
 }
@@ -35,6 +42,8 @@ export function themeBootScript(): string {
     "(function () {",
     `  var theme = (${bootTheme.toString()})(${JSON.stringify(THEME_STORAGE_KEY)});`,
     `  document.documentElement.dataset[${JSON.stringify(THEME_ATTRIBUTE)}] = theme;`,
+    `  var meta = document.querySelector('meta[name="theme-color"]');`,
+    `  if (meta) meta.setAttribute("content", theme === "dark" ? ${JSON.stringify(THEME_COLORS.dark)} : ${JSON.stringify(THEME_COLORS.light)});`,
     "})();",
   ].join("\n");
 }

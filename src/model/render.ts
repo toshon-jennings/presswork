@@ -9,18 +9,27 @@ export function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+const COLOR_PATTERN = /^#[0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?$/i;
+
+/** Only hex colours are accepted; anything else becomes the fallback value. */
+export function safeColor(value: unknown, fallback = "#000000"): string {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  return COLOR_PATTERN.test(trimmed) ? trimmed : fallback;
+}
+
 export function fillCss(fill: FillStyle): string {
   if (fill.type === "none") return "transparent";
   if (fill.type === "gradient") {
-    return `linear-gradient(${fill.angle}deg, ${fill.color}, ${fill.color2})`;
+    return `linear-gradient(${fill.angle}deg, ${safeColor(fill.color, "#000000")}, ${safeColor(fill.color2, "#000000")})`;
   }
-  return fill.color;
+  return safeColor(fill.color, "transparent");
 }
 
 export function strokeCss(stroke: StrokeStyle): string {
   if (!stroke.enabled || stroke.width <= 0) return "none";
   const style = stroke.dash === "dash" ? "dashed" : stroke.dash === "dot" ? "dotted" : stroke.dash === "dashdot" ? "dashed" : "solid";
-  return `${stroke.width}px ${style} ${stroke.color}`;
+  return `${stroke.width}px ${style} ${safeColor(stroke.color, "#000000")}`;
 }
 
 export function shadowCss(shadow: ShadowStyle): string {

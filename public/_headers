@@ -1,0 +1,4 @@
+# Response headers for static hosts that read a _headers file
+# (Netlify, Cloudflare Pages). GitHub Pages ignores this file.
+/*
+  Content-Security-Policy: frame-ancestors 'none'

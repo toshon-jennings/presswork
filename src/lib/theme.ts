@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { bootTheme, isTheme, THEME_ATTRIBUTE, THEME_STORAGE_KEY, type Theme } from "./themeBoot";
+import { bootTheme, isTheme, THEME_ATTRIBUTE, THEME_COLORS, THEME_STORAGE_KEY, type Theme } from "./themeBoot";
 
 export type { Theme };
 
@@ -15,9 +15,18 @@ function storedTheme(): Theme | null {
   }
 }
 
+/** Keeps theme-color in step with the header. The browser paints the
+ *  installed window's caption buttons in this colour. */
+function syncThemeColor(next: Theme) {
+  if (typeof document === "undefined") return;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", THEME_COLORS[next]);
+}
+
 function setTheme(next: Theme, persist: boolean) {
   theme = next;
   document.documentElement.dataset[THEME_ATTRIBUTE] = next;
+  syncThemeColor(next);
   if (persist) {
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next);
@@ -36,6 +45,8 @@ export function currentTheme(): Theme {
   }
   return theme;
 }
+
+if (typeof document !== "undefined") syncThemeColor(currentTheme());
 
 export function toggleTheme() {
   setTheme(currentTheme() === "dark" ? "light" : "dark", true);

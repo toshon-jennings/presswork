@@ -1029,10 +1029,10 @@ function storyToHtml(
       if (family) fonts.add(family);
       const css = characterCss(style, family, quill, palette);
       const safe = escapeHtml(text).replace(/\n/g, "<br>");
-      runs.push(css ? `<span style="${css}">${safe}</span>` : safe);
+      runs.push(css ? `<span style="${escapeHtml(css)}">${safe}</span>` : safe);
     }
     if (!runs.length) continue;
-    parts.push(`<p style="${paragraphCss(paraStyle, align)}">${bullet}${runs.join("")}</p>`);
+    parts.push(`<p style="${escapeHtml(paragraphCss(paraStyle, align))}">${bullet}${runs.join("")}</p>`);
   }
   return parts.join("");
 }
@@ -1044,7 +1044,7 @@ function characterCss(
   palette: { r: number; g: number; b: number }[],
 ): string {
   const css: string[] = [];
-  if (family) css.push(`font-family:'${family.replace(/'/g, "")}', sans-serif`);
+  if (family) css.push(`font-family:'${family}', sans-serif`);
   if (style.textSizePt && style.textSizePt > 0) css.push(`font-size:${round(style.textSizePt, 2)}pt`);
   const color = colorFromStyle(style, quill, palette);
   if (color) css.push(`color:${color}`);
@@ -1140,7 +1140,10 @@ function colorFromStyle(
 
 function cleanFontName(name: string | undefined): string {
   if (!name) return "";
-  return name.replace(/^@/, "").replace(/\0/g, "").trim();
+  return name
+    .replace(/^@/, "")
+    .replace(/[\u0000-\u001f\u007f"'\\<>;{}()]/g, "")
+    .trim();
 }
 
 function alignFromPublisher(value: number | undefined): Align | null {
@@ -1826,7 +1829,7 @@ function renderFlowFrame(chunks: FlowChunk[]): string {
       const css = flowParagraphCss(paragraph, chunk.first, chunk.last);
       const bullet = chunk.first ? paragraph.bullet : "";
       const body = `${escapeHtml(bullet)}${paragraphSlice(paragraph, chunk.start, chunk.end)}`;
-      return `<p style="${css}">${body || "<br>"}</p>`;
+      return `<p style="${escapeHtml(css)}">${body || "<br>"}</p>`;
     })
     .join("");
 }
@@ -1865,7 +1868,7 @@ function paragraphSlice(paragraph: FlowParagraph, start: number, end: number): s
     const text = run.text.slice(from - runStart, to - runStart);
     if (!text) continue;
     const safe = escapeHtml(text).replace(/\n/g, "<br>");
-    parts.push(run.css ? `<span style="${run.css}">${safe}</span>` : safe);
+    parts.push(run.css ? `<span style="${escapeHtml(run.css)}">${safe}</span>` : safe);
   }
   return parts.join("");
 }
@@ -1885,7 +1888,7 @@ function renderFlowRemainder(
     const css = flowParagraphCss(paragraph, atStart, index === paragraphs.length - 1);
     const bullet = atStart ? paragraph.bullet : "";
     const body = `${escapeHtml(bullet)}${paragraphSlice(paragraph, start, end)}`;
-    if (body) parts.push(`<p style="${css}">${body}</p>`);
+    if (body) parts.push(`<p style="${escapeHtml(css)}">${body}</p>`);
   }
   return parts.join("");
 }

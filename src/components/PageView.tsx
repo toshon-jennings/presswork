@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Doc, Page, SceneObject, TableObject, TextObject } from "../model/types";
 import { fontStack } from "../model/types";
-import { htmlForDisplay, parseRichText, scaleHtmlLengths } from "../model/html";
+import { escapeHtml, htmlForDisplay, parseRichText, sanitizeRichHtml, scaleHtmlLengths } from "../model/html";
 import { fitText, objectTextMetrics } from "../format/textRender";
 import { cellObjects as buildCellObjects, placedCells } from "../format/tableLayout";
-import { boxShadowCss, clipPathForShape, fillCss, shadowCss, shapeRadius, strokeCss } from "../model/render";
+import { boxShadowCss, clipPathForShape, fillCss, safeColor, shadowCss, shapeRadius, strokeCss } from "../model/render";
+import { safeImageSrc } from "../lib/files";
 import { clearSavedSelection, rememberSelection } from "../lib/textSelection";
 
 interface PageViewProps {
@@ -46,7 +47,7 @@ export function PageView({
         style={{
           width: doc.pageW,
           height: doc.pageH,
-          background: page.background || doc.pageBackground,
+          background: safeColor(page.background, "") || safeColor(doc.pageBackground, "#ffffff"),
           transform: `scale(${scale})`,
           transformOrigin: "top left",
         }}
@@ -123,6 +124,7 @@ function ObjectView({ doc, obj, editing, interactive, onTextChange, onTableCellC
     );
   }
   if (obj.kind === "image") {
+    const src = safeImageSrc(obj.src);
     return (
       <div
         className="obj image-obj"
@@ -132,12 +134,14 @@ function ObjectView({ doc, obj, editing, interactive, onTextChange, onTableCellC
         onPointerDown={(e) => onPointerDown?.(e, obj.id)}
         title={obj.name}
       >
-        <img
-          src={obj.src}
-          alt={obj.name}
-          draggable={false}
-          style={{ width: "100%", height: "100%", objectFit: obj.fit, borderRadius: obj.radius, display: "block" }}
-        />
+        {src && (
+          <img
+            src={src}
+            alt={obj.name}
+            draggable={false}
+            style={{ width: "100%", height: "100%", objectFit: obj.fit, borderRadius: obj.radius, display: "block" }}
+          />
+        )}
       </div>
     );
   }
@@ -349,15 +353,16 @@ interface TextBodyProps {
 /** The text of a frame or a table cell, sized the way the exports paint it. */
 function TextBody({ obj, editing, onChange, onCommit, onFocus, onBlur }: TextBodyProps) {
   const s = obj.style;
+  const safeHtml = useMemo(() => sanitizeRichHtml(obj.html), [obj.html]);
   // The exports shrink text until it fits the frame. Measure the same way here
   // so the screen shows the size that prints instead of a clipped overflow.
   const fitScale = useMemo(() => {
     const { colW, columns, boxH } = objectTextMetrics(obj);
-    return fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH).scale;
-  }, [obj, s.align, s.columns, s.columnGap, s.fontSize, s.lineHeight, s.padding]);
+    return fitText(parseRichText(safeHtml, s.align), obj, colW, columns, boxH).scale;
+  }, [safeHtml, obj, s.align, s.columns, s.columnGap, s.fontSize, s.lineHeight, s.padding]);
   // Inline pt sizes come from Publisher and older templates; the canvas is
   // painted 1 unit = 1 CSS px, so normalise pt to px for display only.
-  const displayHtml = fitScale === 1 ? htmlForDisplay(obj.html) : scaleHtmlLengths(htmlForDisplay(obj.html), fitScale);
+  const displayHtml = fitScale === 1 ? htmlForDisplay(safeHtml) : scaleHtmlLengths(htmlForDisplay(safeHtml), fitScale);
   const textStyle: React.CSSProperties = {
     width: "100%",
     fontFamily: fontStack(s.fontFamily),
@@ -394,7 +399,8 @@ function EditableText({ html, style, onChange, onCommit, onFocus, onBlur }: Edit
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (el.innerHTML !== initial.current) el.innerHTML = initial.current;
+    const clean = sanitizeRichHtml(initial.current);
+    if (el.innerHTML !== clean) el.innerHTML = clean;
     el.focus({ preventScroll: true });
     const selection = window.getSelection();
     if (selection) {
@@ -413,6 +419,42 @@ function EditableText({ html, style, onChange, onCommit, onFocus, onBlur }: Edit
     };
   }, []);
 
+  const readClean = (): string => {
+    const el = ref.current;
+    const clean = sanitizeRichHtml(el?.innerHTML ?? last.current);
+    if (el && el.innerHTML !== clean) el.innerHTML = clean;
+    last.current = clean;
+    return clean;
+  };
+
+  const insertHtml = (rawHtml: string) => {
+    const html = sanitizeRichHtml(rawHtml);
+    if (!html) return;
+    const el = ref.current;
+    if (!el) return;
+    let inserted = false;
+    try {
+      inserted = document.execCommand("insertHTML", false, html);
+    } catch {
+      inserted = false;
+    }
+    if (!inserted) {
+      const selection = window.getSelection();
+      if (selection && selection.rangeCount) {
+        const range = selection.getRangeAt(0);
+        if (el.contains(range.commonAncestorContainer)) {
+          range.deleteContents();
+          const fragment = range.createContextualFragment(html);
+          range.insertNode(fragment);
+          range.collapse(false);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      }
+    }
+    onChange(readClean());
+  };
+
   return (
     <div
       ref={ref}
@@ -421,13 +463,30 @@ function EditableText({ html, style, onChange, onCommit, onFocus, onBlur }: Edit
       suppressContentEditableWarning
       spellCheck
       style={{ ...style, outline: "none", minHeight: 10 }}
-      onInput={(e) => {
-        last.current = (e.currentTarget as HTMLDivElement).innerHTML;
-        onChange(last.current);
+      onInput={() => onChange(readClean())}
+      onPaste={(event) => {
+        const data = event.clipboardData;
+        if (!data) return;
+        event.preventDefault();
+        const rich = data.getData("text/html");
+        const plain = data.getData("text/plain");
+        const html = rich ? sanitizeRichHtml(rich) : plain ? escapeHtml(plain).replace(/\r\n?|\n/g, "<br>") : "";
+        if (html) insertHtml(html);
+      }}
+      onDrop={(event) => {
+        if (event.dataTransfer.files?.length) return;
+        const data = event.dataTransfer;
+        const rich = data.getData("text/html");
+        const plain = data.getData("text/plain");
+        if (!rich && !plain) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const html = rich ? sanitizeRichHtml(rich) : escapeHtml(plain).replace(/\r\n?|\n/g, "<br>");
+        if (html) insertHtml(html);
       }}
       onFocus={onFocus}
       onBlur={(event) => {
-        const value = ref.current?.innerHTML ?? last.current;
+        const value = readClean();
         rememberSelection();
         // The font, size and colour controls live in the ribbon. Focus moving
         // there must not end the text-editing session or the selected text's

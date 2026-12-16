@@ -46,4 +46,55 @@ describe("compound file reader", () => {
     expect(cfb.warnings[0]).toContain("truncated");
     expect(cfb.get("CONTENTS")).toHaveLength(0);
   });
+
+  test("rejects unsafe mini sector sizes and cutoffs", () => {
+    const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+    for (const shift of [0, 10, 31]) {
+      const bytes = compoundFile(payloadOf(4200));
+      viewOf(bytes).setUint16(0x20, shift, true);
+      expect(() => readCfb(bytes)).toThrow(/mini sector size/i);
+    }
+
+    const bytes = compoundFile(payloadOf(4200));
+    viewOf(bytes).setUint32(0x38, 2 << 20, true);
+    expect(() => readCfb(bytes)).toThrow(/mini stream cutoff/i);
+  });
+
+  test("a huge declared stream size is refused before allocation", () => {
+    const bytes = compoundFile(payloadOf(4200), "CONTENTS", false);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // Root entry (128 bytes), then the CONTENTS entry's size field at +120.
+    view.setUint32(SECTOR * 2 + 128 + 120, 0xffffffff, true);
+
+    const cfb = readCfb(bytes);
+    expect(cfb.warnings).toHaveLength(1);
+    expect(cfb.warnings[0]).toContain("truncated");
+    expect(cfb.get("CONTENTS")).toHaveLength(0);
+  });
+
+  test("a cyclic sector chain stops at the sectors it has and is refused", () => {
+    const bytes = compoundFile(payloadOf(4200), "CONTENTS", false);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // The FAT starts at offset 512; FAT entry 2 points back to sector 2.
+    view.setUint32(SECTOR + 2 * 4, 2, true);
+
+    const cfb = readCfb(bytes);
+    expect(cfb.warnings).toHaveLength(1);
+    expect(cfb.warnings[0]).toContain("truncated");
+    expect(cfb.warnings[0]).toContain("chain holds 1");
+    expect(cfb.get("CONTENTS")).toHaveLength(0);
+  });
+
+  test("a mini stream cutoff larger than the stream is checked before allocation", () => {
+    const bytes = compoundFile(payloadOf(4200), "CONTENTS", false);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    view.setUint32(0x38, 65536, true);
+
+    const cfb = readCfb(bytes);
+    expect(cfb.warnings).toHaveLength(1);
+    expect(cfb.warnings[0]).toContain("truncated");
+    expect(cfb.warnings[0]).toContain("mini stream holds 0 of 4200 bytes");
+    expect(cfb.get("CONTENTS")).toHaveLength(0);
+  });
 });

@@ -3,6 +3,7 @@ import { cloneDoc } from "../model/doc";
 import type { Doc, SceneObject } from "../model/types";
 import type { EditorApi } from "../state/useEditor";
 import { readImageFile } from "../lib/files";
+import { sanitizeRichHtml } from "../model/html";
 import { PageView } from "./PageView";
 
 type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -41,6 +42,7 @@ type DragState = MoveDrag | ResizeDrag | RotateDrag | MarqueeDrag;
 interface CanvasProps {
   api: EditorApi;
   onImageDropped: (src: string, size: { w: number; h: number }) => void;
+  notify: (message: string, kind?: "info" | "error") => void;
 }
 
 const HANDLE_CURSORS: Record<Handle, string> = {
@@ -54,7 +56,7 @@ const HANDLE_CURSORS: Record<Handle, string> = {
   w: "ew-resize",
 };
 
-export function Canvas({ api, onImageDropped }: CanvasProps) {
+export function Canvas({ api, onImageDropped, notify }: CanvasProps) {
   const { doc, page, zoom, view, selection, selectedObjects, editingId } = api;
   const shellRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -319,7 +321,7 @@ export function Canvas({ api, onImageDropped }: CanvasProps) {
       api.updateObject(
         id,
         (obj) => {
-          if (obj.kind === "text") obj.html = html;
+          if (obj.kind === "text") obj.html = sanitizeRichHtml(html);
         },
         { history: false },
       );
@@ -334,7 +336,7 @@ export function Canvas({ api, onImageDropped }: CanvasProps) {
       api.updateObject(
         id,
         (obj) => {
-          if (obj.kind === "table" && obj.cells[index]) obj.cells[index].html = html;
+          if (obj.kind === "table" && obj.cells[index]) obj.cells[index].html = sanitizeRichHtml(html);
         },
         { history: false },
       );
@@ -368,12 +370,12 @@ export function Canvas({ api, onImageDropped }: CanvasProps) {
           const { src, w, h } = await readImageFile(file);
           onImageDropped(src, { w, h });
           break;
-        } catch {
-          // ignore non-image files
+        } catch (err) {
+          notify(err instanceof Error ? err.message : "That picture could not be added.", "error");
         }
       }
     },
-    [onImageDropped],
+    [onImageDropped, notify],
   );
 
   const handleWheel = useCallback(

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TEMPLATES } from "../model/doc";
 import type { Doc } from "../model/types";
+import type { RecentProject } from "../state/useEditor";
 import { Icon } from "./Icon";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -8,30 +9,41 @@ interface StartScreenProps {
   onTemplate: (doc: Doc) => void;
   onBlank: () => void;
   onFiles: (files: FileList | File[]) => void;
-  onRestore: (doc: Doc) => void;
+  recents: RecentProject[];
+  hasDraft: boolean;
+  onRecent: (entry: RecentProject) => void;
 }
 
 type Section = "new" | "open" | "recent";
 
-export function StartScreen({ onTemplate, onBlank, onFiles, onRestore }: StartScreenProps) {
+function formatSavedAt(timestamp: number): string {
+  const date = new Date(timestamp);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(
+    [],
+    sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" },
+  );
+}
+
+export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, onRecent }: StartScreenProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const recentRef = useRef<HTMLElement>(null);
+  const autoSelected = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [section, setSection] = useState<Section>("new");
-  const [draft, setDraft] = useState<{ doc: Doc; savedAt: number } | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("presswork.draft.v1");
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as { doc?: Doc; savedAt?: number };
-      if (parsed.doc && Array.isArray(parsed.doc.pages) && parsed.doc.pages.length) {
-        setDraft({ doc: parsed.doc, savedAt: parsed.savedAt ?? Date.now() });
-        setSection("recent");
-      }
-    } catch {
-      // ignore an unreadable draft
+    if (autoSelected.current) return;
+    // Open on Recent when a draft exists, like the old draft shortcut.
+    if (hasDraft && recents.length > 0) {
+      autoSelected.current = true;
+      setSection("recent");
     }
-  }, []);
+  }, [hasDraft, recents.length]);
+
+  useEffect(() => {
+    if (section === "recent") recentRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [section]);
 
   const openPicker = () => inputRef.current?.click();
 
@@ -88,6 +100,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, onRestore }: StartSc
             type="button"
             className="start-nav"
             aria-current={section === "recent" ? "page" : undefined}
+            disabled={!recents.length}
             onClick={() => setSection("recent")}
           >
             <Icon name="file" size={17} /> Recent
@@ -143,35 +156,6 @@ export function StartScreen({ onTemplate, onBlank, onFiles, onRestore }: StartSc
             </section>
           )}
 
-          {section === "recent" && (
-            <section className="start-pane-section">
-              <div>
-                <h1 className="start-pane-title">Recent</h1>
-                <p className="start-pane-lead">Continue the last draft that Presswork saved on this computer.</p>
-              </div>
-              {draft ? (
-                <button type="button" className="recent-row" onClick={() => onRestore(draft.doc)}>
-                  <span className="recent-icon">
-                    <Icon name="file" size={18} />
-                  </span>
-                  <span className="recent-copy">
-                    <strong>{draft.doc.title || "Untitled publication"}</strong>
-                    <span>
-                      {draft.doc.pages.length} {draft.doc.pages.length === 1 ? "page" : "pages"} · saved{" "}
-                      {new Date(draft.savedAt).toLocaleDateString([], { month: "short", day: "numeric" })}{" "}
-                      {new Date(draft.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                  </span>
-                  <span className="recent-open">
-                    Continue <Icon name="chevronRight" size={15} />
-                  </span>
-                </button>
-              ) : (
-                <p className="recent-empty">No recent publications. New files and autosaved drafts show here.</p>
-              )}
-            </section>
-          )}
-
           <section className="start-templates">
             <div className="templates-heading">
               <span>Templates</span>
@@ -197,6 +181,34 @@ export function StartScreen({ onTemplate, onBlank, onFiles, onRestore }: StartSc
               ))}
             </div>
           </section>
+
+          {recents.length > 0 && (
+            <section ref={recentRef} className="start-recent" aria-labelledby="start-recent-title">
+              <div className="templates-heading">
+                <span id="start-recent-title">Recent projects</span>
+                <span className="rule" />
+              </div>
+              <div className="recent-list">
+                {recents.slice(0, 5).map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className="recent-project-row"
+                    onClick={() => onRecent(entry)}
+                  >
+                    <span className="recent-project-name">{entry.title || "Untitled publication"}</span>
+                    <span className="recent-project-pages">
+                      {entry.pageCount} {entry.pageCount === 1 ? "page" : "pages"}
+                    </span>
+                    <span className="recent-project-date">{formatSavedAt(entry.savedAt)}</span>
+                    <span className="recent-project-open">
+                      Continue <Icon name="chevronRight" size={15} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </main>
 
         <aside className="start-info" aria-label="About Presswork">

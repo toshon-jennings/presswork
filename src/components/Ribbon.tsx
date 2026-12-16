@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./Icon";
 import { Toggle } from "./Controls";
 import { ThemeToggle } from "./ThemeToggle";
 import { readImageFile } from "../lib/files";
+import { sanitizeRichHtml } from "../model/html";
 import { loadLocalFontFile, localFontFamilies } from "../format/localFonts";
 import { applyInlineStyle, editorElement, focusEditor, readSelectionFormat } from "../lib/textSelection";
 
@@ -103,7 +104,7 @@ export function Ribbon(props: RibbonProps) {
     const el = editorElement();
     if (!el) return;
     api.updateObject(editingId, (obj) => {
-      if (obj.kind === "text") obj.html = el.innerHTML;
+      if (obj.kind === "text") obj.html = sanitizeRichHtml(el.innerHTML);
     });
   };
 

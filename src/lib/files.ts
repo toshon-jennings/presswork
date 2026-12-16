@@ -1,4 +1,107 @@
-export function readFileAsDataUrl(file: File): Promise<string> {
+export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** Compressed pictures stop here so their data URL fits the draft storage quota. */
+export const MAX_DRAFT_IMAGE_BYTES = 2 * 1024 * 1024;
+
+export function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    const mb = bytes / (1024 * 1024);
+    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} bytes`;
+}
+
+/** Refuse a document before it is read into memory or parsed. */
+export function checkDocumentSize(size: number, name = "That file"): void {
+  if (size > MAX_DOCUMENT_BYTES) {
+    throw new Error(
+      `${name} is too large to open (${formatFileSize(size)}). The limit is ${formatFileSize(MAX_DOCUMENT_BYTES)}.`,
+    );
+  }
+}
+
+/** Refuse a picture before it is read as a data URL and embedded. */
+export function checkImageSize(size: number): void {
+  if (size > MAX_IMAGE_BYTES) {
+    throw new Error(
+      `That picture is too large (${formatFileSize(size)}). The limit is ${formatFileSize(MAX_IMAGE_BYTES)}.`,
+    );
+  }
+}
+
+const COMPRESS_SCALES = [1, 0.75, 0.5, 0.35, 0.25, 0.15];
+const COMPRESS_QUALITIES = [0.9, 0.8, 0.7, 0.55, 0.4];
+
+function dataUrlBytes(src: string): number {
+  const comma = src.indexOf(",");
+  if (comma < 0) return src.length;
+  const payload = src.length - comma - 1;
+  const padding = src.endsWith("==") ? 2 : src.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((payload * 3) / 4) - padding);
+}
+
+function loadImageElement(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("That picture could not be read."));
+    img.src = url;
+  });
+}
+
+/**
+ * Shrink a picture in the browser until it fits the embedding limit. WebP is
+ * tried first so transparency is kept; JPEG is the fallback with a white
+ * background.
+ */
+export async function compressImageFile(file: File): Promise<{ src: string; w: number; h: number }> {
+  if (typeof document === "undefined" || typeof Image === "undefined") {
+    throw new Error("This browser cannot compress pictures. Choose a smaller picture.");
+  }
+  // Read as a data URL, not a blob: URL, so the CSP img-src allows the load.
+  const img = await loadImageElement(await readFileAsDataUrl(file));
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("This browser cannot compress pictures. Choose a smaller picture.");
+  const sourceW = img.naturalWidth || img.width;
+  const sourceH = img.naturalHeight || img.height;
+  if (!sourceW || !sourceH) throw new Error("That picture could not be read.");
+  for (const scale of COMPRESS_SCALES) {
+    const w = Math.max(1, Math.round(sourceW * scale));
+    const h = Math.max(1, Math.round(sourceH * scale));
+    canvas.width = w;
+    canvas.height = h;
+    for (const type of ["image/webp", "image/jpeg"]) {
+      ctx.clearRect(0, 0, w, h);
+      if (type === "image/jpeg") {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      for (const quality of COMPRESS_QUALITIES) {
+        const dataUrl = canvas.toDataURL(type, quality);
+        if (!dataUrl.startsWith(`data:${type};`)) continue;
+        const src = safeImageSrc(dataUrl);
+        if (!src) continue;
+        if (dataUrlBytes(src) <= MAX_DRAFT_IMAGE_BYTES) return { src, w, h };
+      }
+    }
+  }
+  throw new Error("That picture is still too large after compression. Choose a smaller picture.");
+}
+
+export interface ReadImageOptions {
+  /** Ask the user before compressing a picture over the limit. */
+  confirmCompress?: (message: string) => boolean;
+}
+
+function defaultConfirmCompress(message: string): boolean {
+  if (typeof window === "undefined" || typeof window.confirm !== "function") return false;
+  return window.confirm(message);
+}
+
+export function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -16,11 +119,53 @@ export function imageSize(src: string): Promise<{ w: number; h: number }> {
   });
 }
 
-export async function readImageFile(file: File): Promise<{ src: string; w: number; h: number }> {
-  if (!file.type.startsWith("image/") && !/\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(file.name)) {
+const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+};
+
+/**
+ * Only inline, base64 image data is accepted as a picture source. External
+ * URLs, blob URLs and other schemes are refused, so opening a document cannot
+ * make the browser fetch remote content or load active content.
+ */
+export function safeImageSrc(src: unknown): string | null {
+  if (typeof src !== "string") return null;
+  const value = src.trim();
+  if (!value) return null;
+  return /^data:image\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[a-z0-9.+-]+)*;base64,[a-z0-9+/=]+$/i.test(value)
+    ? value
+    : null;
+}
+
+export async function readImageFile(
+  file: File,
+  options: ReadImageOptions = {},
+): Promise<{ src: string; w: number; h: number }> {
+  const extension = /\.([a-z0-9]+)$/i.exec(file.name)?.[1].toLowerCase() ?? "";
+  const mime = file.type.startsWith("image/") ? file.type : IMAGE_MIME_BY_EXTENSION[extension];
+  if (!mime) {
     throw new Error("That file isn't an image.");
   }
-  const src = await readFileAsDataUrl(file);
+  if (file.size > MAX_IMAGE_BYTES) {
+    const size = formatFileSize(file.size);
+    const limit = formatFileSize(MAX_IMAGE_BYTES);
+    const confirm = options.confirmCompress ?? defaultConfirmCompress;
+    const message = `That picture is too large (${size}). The limit is ${limit}. Do you want Presswork to compress it?`;
+    if (!confirm(message)) {
+      throw new Error(`That picture is too large (${size}). The limit is ${limit}. It was not added.`);
+    }
+    return compressImageFile(file);
+  }
+  const typed = file.type === mime ? file : new Blob([await file.arrayBuffer()], { type: mime });
+  const raw = await readFileAsDataUrl(typed);
+  const src = safeImageSrc(raw);
+  if (!src) throw new Error("That picture could not be added.");
   const size = await imageSize(src);
   return { src, ...size };
 }

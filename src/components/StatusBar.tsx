@@ -2,7 +2,7 @@ import type { EditorApi } from "../state/useEditor";
 import { Icon } from "./Icon";
 
 export function StatusBar({ api }: { api: EditorApi }) {
-  const { doc, pageIndex, zoom, dirty, savedAt } = api;
+  const { doc, pageIndex, zoom, dirty, savedAt, saveError, saveErrorKind } = api;
   if (!doc) return null;
   const zoomPct = Math.round(zoom * 100);
   return (
@@ -15,10 +15,17 @@ export function StatusBar({ api }: { api: EditorApi }) {
         <span className="status-hint">Drag to move · double-click to edit text · ⌘/Ctrl + scroll to zoom</span>
       </div>
       <div className="status-right">
-        <span className={`save-state ${dirty ? "dirty" : ""}`}>
-          <span className="save-dot" />
-          {dirty ? "Unsaved changes" : savedAt ? `Saved ${new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Saved"}
-        </span>
+        {saveError ? (
+          <span className="save-state error" role="alert" title={saveError}>
+            <span className="save-dot" />
+            {saveErrorKind === "partial" ? "Draft saved without large pictures" : "Draft not saved: storage full"}
+          </span>
+        ) : (
+          <span className={`save-state ${dirty ? "dirty" : ""}`}>
+            <span className="save-dot" />
+            {dirty ? "Unsaved changes" : savedAt ? `Saved ${new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Saved"}
+          </span>
+        )}
         <span className="status-divider" />
         <button type="button" className="icon-btn" title="Zoom out" onClick={() => api.setZoom(zoom - 0.1)}>
           <Icon name="zoomOut" size={15} />
