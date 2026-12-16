@@ -1,6 +1,6 @@
 # Presswork plan — recent projects, security hardening and tests
 
-_Recorded: 16 December 2026. All work below is in the working tree only: nothing is committed or pushed._
+_Recorded: 16 December 2026. Earlier work up to commit `35f8672` is committed and pushed; later edits are listed in the working tree until the user asks for a commit._
 
 This plan keeps the whole thread in one place: what was built, the decisions
 made, the answers given, and what is still open. Read it with `ROADMAP.md`
@@ -239,6 +239,28 @@ time.
     version tag, and handle wrong passphrase / corrupt ciphertext without
     losing the draft. This is a new feature, not a bug fix.
 
+### 4.5 Brand mark and app icons — done 16 Dec 2026
+
+- The old mark (a rounded-corner document outline with three lines on an
+  orange tile) was replaced by a letterpress colophon: a Didone `P` on an
+  engraved plate with a clipped-corner frame and a shallow deboss.
+- The `P` has the thick-thin strokes of Playfair Display (the wordmark face),
+  with a heavy slab serif and foot. The frame is an octagonal clipped-corner
+  rule (51 × 51 in a 64-unit grid, stroke 1.6, opacity 0.55). A dark rust copy
+  of the `P`, offset by 0.55 units, gives the pressed-into-ink shadow.
+- The mark is drawn once in a 64-unit grid: `public/favicon.svg` is the source
+  and `Icon.tsx` (`logo`) carries the same paths scaled to the 24-unit icon
+  box. `StartScreen` and `Ribbon` render it at 30 px inside `.brand-mark`;
+  the CSS tile is now `border-radius: 6px` with the SVG filling the tile, so
+  the frame keeps the same proportion as the favicon.
+- Icons were rasterized from the same artwork with headless Chrome:
+  `icon-192.png` and `icon-512.png` (rounded tile, transparent corners) and
+  `icon-maskable-512.png` (full-bleed tile, mark scaled 0.72 to stay inside
+  the maskable safe zone).
+- **Checked:** `npm run build` and `bun test`; the icon PNGs are 192, 512 and
+  512 px, and the start screen and titlebar show the new mark (headless Chrome
+  screenshot).
+
 ---
 
 ## 5. Open follow-ups (not started)
@@ -297,6 +319,11 @@ Ordered by value:
 | `tests/security/storage.test.ts` | 4 storage tests |
 | `tests/format/cfb.test.ts` | 4 added CFB hardening tests |
 | `package.json`, `bun.lock` | `jsdom@26.1.0` dev dependency |
+| `public/favicon.svg` | New letterpress `P` colophon mark |
+| `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png` | Rasterized from the new mark |
+| `src/components/Icon.tsx` | `logo` icon uses the colophon paths |
+| `src/components/StartScreen.tsx`, `src/components/Ribbon.tsx` | Brand icon sized to fill the tile |
+| `src/styles.css` | `.brand-mark` fills the tile and matches the favicon corner radius |
 
 Untracked from earlier work: `public/icons/`, `public/manifest.webmanifest`.
 `index.html` is modified for earlier work and still loads Google Fonts.

@@ -392,7 +392,7 @@ button:disabled {
 .brand-mark {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: 6px;
   background: linear-gradient(145deg, var(--accent-fill), var(--accent-fill-hover));
   color: #fff7e9;
   display: inline-flex;
@@ -400,6 +400,12 @@ button:disabled {
   justify-content: center;
   box-shadow: 0 2px 5px rgba(140, 60, 20, 0.28);
   flex: none;
+}
+
+.brand-mark svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .brand-name {
@@ -412,7 +418,7 @@ button:disabled {
 .brand.large .brand-mark {
   width: 38px;
   height: 38px;
-  border-radius: 10px;
+  border-radius: 7px;
 }
 
 .brand.large .brand-name {
@@ -3341,12 +3347,6 @@ p.report-hint {
   .titlebar .brand-mark {
     width: 26px;
     height: 26px;
-  }
-
-  .start-header .brand-mark svg,
-  .titlebar .brand-mark svg {
-    width: 18px;
-    height: 18px;
   }
 
   .start-header .tb-icon,

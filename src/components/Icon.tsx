@@ -62,11 +62,34 @@ interface Props extends SVGProps<SVGSVGElement> {
 }
 
 const paths: Record<IconName, React.ReactNode> = {
+  // The letterpress colophon: a Didone P on a plate with a clipped-corner
+  // frame and a shallow deboss. Drawn in the 64-unit grid of favicon.svg.
   logo: (
-    <>
-      <rect x="4" y="3" width="16" height="18" rx="1.5" />
-      <path d="M8 7h8M8 11h6M8 15h8" />
-    </>
+    <g transform="scale(0.375)">
+      <path
+        d="M12.5 6.5H51.5L57.5 12.5V51.5L51.5 57.5H12.5L6.5 51.5V12.5Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        opacity={0.55}
+      />
+      <g transform="translate(5.85 7.85) scale(0.78)" opacity={0.5}>
+        <path
+          fill="#7e2f0d"
+          stroke="none"
+          fillRule="evenodd"
+          d="M14 11H30H41.5C49.5 11 54.5 16.5 54.5 24C54.5 31.5 49.5 37 41.5 37H31V47H37V52H14V47H21V16H14V11ZM31 17V31H40C44 31 46.5 28 46.5 24C46.5 20 44 17 40 17H31Z"
+        />
+      </g>
+      <g transform="translate(5.3 7.3) scale(0.78)">
+        <path
+          fill="currentColor"
+          stroke="none"
+          fillRule="evenodd"
+          d="M14 11H30H41.5C49.5 11 54.5 16.5 54.5 24C54.5 31.5 49.5 37 41.5 37H31V47H37V52H14V47H21V16H14V11ZM31 17V31H40C44 31 46.5 28 46.5 24C46.5 20 44 17 40 17H31Z"
+        />
+      </g>
+    </g>
   ),
   undo: <path d="M9 14 4 9l5-5M4 9h9a6 6 0 0 1 0 12H8" />,
   redo: <path d="m15 14 5-5-5-5m5 5h-9a6 6 0 0 0 0 12h5" />,

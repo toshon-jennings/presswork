@@ -187,7 +187,7 @@ export function Ribbon(props: RibbonProps) {
       <div className="titlebar">
         <div className="brand">
           <span className="brand-mark">
-            <Icon name="logo" size={22} />
+            <Icon name="logo" size={30} />
           </span>
           <span className="brand-name">Presswork</span>
         </div>

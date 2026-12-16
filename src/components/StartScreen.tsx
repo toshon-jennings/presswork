@@ -69,7 +69,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
       <header className="start-header">
         <div className="brand">
           <span className="brand-mark">
-            <Icon name="logo" size={22} />
+            <Icon name="logo" size={30} />
           </span>
           <span className="brand-name">Presswork</span>
           <span className="start-tagline">Open .pub files in your browser</span>
