@@ -4,6 +4,7 @@ import type { Doc } from "../model/types";
 import type { RecentProject } from "../state/useEditor";
 import { Icon } from "./Icon";
 import { ThemeToggle } from "./ThemeToggle";
+import { InfoDialog, type InfoKind } from "./InfoDialogs";
 
 interface StartScreenProps {
   onTemplate: (doc: Doc) => void;
@@ -31,6 +32,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
   const autoSelected = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [section, setSection] = useState<Section>("new");
+  const [info, setInfo] = useState<InfoKind | null>(null);
 
   useEffect(() => {
     if (autoSelected.current) return;
@@ -115,7 +117,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
             <section className="start-pane-section">
               <div>
                 <h1 className="start-pane-title">New</h1>
-                <p className="start-pane-lead">Start with an empty page. Add text frames, pictures and shapes in the editor.</p>
+                <p className="start-pane-lead">Start with an empty page. Add text frames, pictures, and shapes in the editor.</p>
               </div>
               <div>
                 <button type="button" className="primary-button" onClick={onBlank}>
@@ -220,7 +222,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
               <Icon name="check" size={14} /> Opens .pub and .puz files
             </li>
             <li>
-              <Icon name="check" size={14} /> Saves PDF, PNG and projects
+              <Icon name="check" size={14} /> Saves PDF, PNG, and projects
             </li>
             <li>
               <Icon name="check" size={14} /> Nothing is uploaded
@@ -232,12 +234,12 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
       <footer className="start-footer">
         <span className="start-footer-info">Presswork 1.0.0 · © 2026 Toshon Jennings</span>
         <nav className="start-footer-links" aria-label="About Presswork">
-          <a href="./privacy.html" target="_blank" rel="noopener">
+          <button type="button" onClick={() => setInfo("privacy")}>
             Privacy
-          </a>
-          <a href="./whats-new.html" target="_blank" rel="noopener">
+          </button>
+          <button type="button" onClick={() => setInfo("whatsNew")}>
             What's new
-          </a>
+          </button>
           <a
             href="https://github.com/toshon-jennings/presswork/blob/main/THIRD_PARTY_NOTICES.md"
             target="_blank"
@@ -281,6 +283,8 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
           if (files.length) onFiles(files);
         }}
       />
+
+      {info && <InfoDialog kind={info} onClose={() => setInfo(null)} />}
     </div>
   );
 }

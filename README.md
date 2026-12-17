@@ -26,9 +26,10 @@ No install. No account. No upload.
 | --- | --- |
 | **Opens** | `.pub` / `.puz` (Publisher 2002–2019), `.presswork` projects |
 | **Edits** | Multi-page layouts, rich text, pictures, shapes, page setup |
-| **Exports** | PDF (all pages), PNG (current page) |
+| **Exports** | PDF (all pages or selected pages, with optional bleed and crop marks), PNG (current page) |
 | **Runs** | 100% in the browser — documents never leave your device |
-| **Built with** | React 19, TypeScript, Vite 7, jsPDF, html2canvas |
+| **Tests** | `bun test` — 151 tests across 21 files |
+| **Built with** | React 19, TypeScript, Vite 7, jsPDF |
 
 ## The editor
 
@@ -36,9 +37,10 @@ No install. No account. No upload.
 
 - **Pages and layout** — multiple pages, page size and orientation, margins, background colour, guides, zoom to fit.
 - **Rich text** — font family and size, colour, bold/italic/underline, alignment, justification, line height, letter spacing, columns, vertical alignment.
+- **Fonts** — five bundled families (Inter, Playfair Display, Source Serif 4, Archivo Black, Space Mono) for the screen and PDF, plus local TrueType files you load for the session. A font Presswork does not ship is swapped for the closest bundled family and named in the import report.
 - **Objects** — text frames, pictures, rectangles, rounded rectangles, ellipses, triangles, diamonds, stars, hexagons, arrows and lines, with fills, gradients, strokes, shadows, rotation and opacity.
-- **Working comfortably** — undo/redo, an inspector for exact values, drag-and-drop opening, starter templates, an autosaved draft you can resume, and a light or dark interface that follows your system setting. The theme only changes the interface: pages, pictures and their colours are untouched.
-- **Output** — PDF for every page, PNG for the current page, and the editable `.presswork` format with images embedded.
+- **Working comfortably** — undo/redo, an inspector for exact values, drag-and-drop opening, starter templates, recent projects on the start screen, an autosaved draft you can resume, and a light or dark interface that follows your system setting. The theme only changes the interface: pages, pictures and their colours are untouched.
+- **Output** — PDF for all pages or selected pages (with optional bleed and crop marks), PNG for the current page, and the editable `.presswork` format with images embedded. Save writes back to the same file where the browser allows it.
 
 ## Import fidelity
 
@@ -46,13 +48,13 @@ What happens to a real Publisher file today:
 
 | Recovered | Approximate | Not imported yet |
 | --- | --- | --- |
-| Page size and orientation<br>Text frames and their position<br>Fonts, sizes, colour, bold, italic, underline, caps, super/subscript<br>Paragraph alignment, spacing, line spacing and indents<br>Bullets<br>Linked text frames (flowed across their frames)<br>Master page furniture (merged into pages)<br>PNG, JPEG, GIF and BMP pictures<br>TIFF pictures, and WMF / EMF clip art drawn from its records<br>Solid and gradient fills<br>Outlines, shadows and rotation<br>Columns and page background | Shape geometry for some custom shapes<br>Page margins (estimated at ~7% / ~7.5%)<br>Image crop and fit<br>Pictures drawn at 144 ppi<br>Some grouped-object nesting<br>Master objects copied per page (no linked master layer) | Tables (flattened to text)<br>WordArt<br>PICT pictures<br>Table cell borders and column widths<br>Text inside a WMF or EMF<br>Bitmaps inside a WMF or EMF<br>Text wrap around objects<br>Text autofit<br>Objects beyond 1,500 per page |
+| Page size and orientation<br>Text frames and their position<br>Fonts, sizes, colour, bold, italic, underline, caps, super/subscript<br>Paragraph alignment, spacing, line spacing and indents<br>Bullets<br>Linked text frames (flowed across their frames)<br>Master page furniture (merged into pages)<br>Tables (grid, cell text, stored column widths and row heights)<br>PNG, JPEG, GIF and BMP pictures<br>TIFF pictures, and WMF / EMF clip art drawn from its records<br>Solid and gradient fills<br>Outlines, shadows and rotation<br>Columns and page background | Shape geometry for some custom shapes<br>Page margins (estimated at ~7% / ~7.5%)<br>Image crop and fit<br>Pictures drawn at 144 ppi<br>Some grouped-object nesting<br>Master objects copied per page (no linked master layer)<br>Table cell margins collapsed to one padding value<br>Missing fonts replaced by the closest bundled family (named in the report) | WordArt<br>PICT pictures<br>Table cell fills and rules<br>Text inside a WMF or EMF<br>Bitmaps inside a WMF or EMF<br>Text wrap around objects<br>Publisher's autofit setting (overfull frames are shrunk to fit)<br>Objects beyond 1,500 per page |
 
 Paragraph spacing and line spacing have been checked on Apache POI's real Publisher files: referenced styles provide 1.2×–1.5× line spacing, 4.2–9 pt space after and hanging bullet indents (10.8–13.5 pt), while explicit records supply 1.25× spacing and 3.02 pt space after. The same style index restores each paragraph's named font and size. Text with no line-spacing record now uses 1.2× single spacing instead of the editor's 1.35 default, which was adding leading and clipping tight frames. Exact-point line spacing and space before use the same path but have not appeared in a sample. None of this has been compared against a Publisher-rendered PDF.
 
-Fonts are referenced by name. If a font is not available, the browser substitutes it, and PDF export currently uses Helvetica, Times or Courier. Every substitution is a fidelity risk: on the sample documents, substituting Gill Sans MT and Rockwell Condensed changed wrapping enough to clip tight frames. Loading local font files and flagging substituted fonts are **not implemented yet** — both are planned in the [roadmap](ROADMAP.md).
+Fonts are matched by name. The app ships 15 font faces in five families for the screen and PDF. When a file asks for a family that is not shipped, Presswork uses the closest family it ships and lists the swap in the import report. You can also load your own TrueType font files from the Home tab; they stay in memory for the session, are never uploaded or saved into a `.presswork` file, and travel inside exported PDFs. Wrapping is still a risk when a font is swapped: on the sample files, substituting Gill Sans MT and Rockwell Condensed changed line breaks enough to clip tight frames.
 
-The [import report](ROADMAP.md) on screen now itemises each known loss by page and frame — skipped pictures (with labelled placeholders), flattened tables, guessed margins, dropped objects, frame overflow and requested-versus-installed fonts — and can be copied or downloaded.
+The [import report](ROADMAP.md) on screen groups every known difference by page and frame — skipped pictures (with labelled placeholders), text or bitmaps missing from WMF/EMF clip art, table cell fills and rules not recovered, guessed margins, objects dropped by the page limit, text that was shrunk or still clips, and requested versus used fonts — and can be copied or downloaded.
 
 ## Quick start
 
@@ -70,6 +72,7 @@ Open <http://127.0.0.1:5173>.
 ```bash
 bun run build     # type-check + production build into dist/
 bun run preview   # serve the production build locally
+bun test          # unit tests (151 tests across 21 files)
 ```
 
 ## Checking import fidelity
@@ -122,12 +125,17 @@ The editor, PNG export and PDF export share one text-layout and metrics module (
 
 | Path | What lives there |
 | --- | --- |
-| `src/format/pub/` | `.pub` importer: CFB, Contents, Quill, Escher |
-| `src/format/textRender.ts` | Shared text layout, metrics and justification |
+| `src/format/cfb.ts`, `src/format/pub/` | `.pub` importer: compound-file reader, Contents, Quill, Escher |
+| `src/format/pictures/` | TIFF, WMF and EMF picture readers and painter |
+| `src/format/textRender.ts`, `tableLayout.ts` | Shared text layout, shrink-to-fit and table grid |
+| `src/format/localFonts.ts`, `src/export/pdfFonts.ts` | Local font loading and PDF font embedding |
 | `src/export/` | PDF and PNG exporters |
-| `src/model/` | Document model and rich-text parsing |
-| `src/components/` | Ribbon, canvas, pages, inspector, dialogs |
-| `src/state/` | Editor state, history and autosave |
+| `src/model/` | Document model, rich-text parsing and font mapping |
+| `src/components/` | Start screen, ribbon, canvas, pages, inspector, dialogs |
+| `src/state/` | Editor state, history, autosave and recent projects |
+| `src/lib/` | File limits, image compression, save in place, theme boot |
+| `public/` | Icons, manifest, self-hosted fonts, privacy and What's new pages |
+| `tests/` | Unit tests for import, pictures, fonts, text fit, save and security |
 | `ROADMAP.md` | Ranked next steps and the fidelity trust bar |
 
 ## Privacy
@@ -136,7 +144,7 @@ Documents are read and rendered locally. There is no backend, no account and no 
 
 ## Status
 
-Usable and deployed, but import fidelity is still the active problem. There is no automated test suite yet, and no real-world `.pub` corpus — both are the first items in the [roadmap](ROADMAP.md). If a file imports badly, an anonymised copy plus a Publisher-exported PDF is the most useful bug report.
+Usable and deployed, but import fidelity is still the active problem. `bun test` runs 151 tests across 21 files — import readers, model and report, tables, pictures, text fit, fonts, save in place, security and theme boot — and the deploy workflow runs them before each build. Still missing: a real-world `.pub` corpus to compare against Publisher-exported PDFs, and a browser test that drives import, edit, save and export end to end. If a file imports badly, an anonymised copy plus a Publisher-exported PDF is the most useful bug report.
 
 ## Third-party notices
 

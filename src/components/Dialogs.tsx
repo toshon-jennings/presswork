@@ -143,7 +143,7 @@ export function PageSetupDialog({ api, onClose }: { api: EditorApi; onClose: () 
   return (
     <Dialog
       title="Page setup"
-      subtitle="Paper, margins and background for this publication"
+      subtitle="Paper, margins, and background for this publication"
       onClose={onClose}
       width={520}
       footer={
@@ -265,7 +265,7 @@ export function ExportPdfDialog({
   return (
     <Dialog
       title="Export as PDF"
-      subtitle="Pages, bleed and trim marks for the printer"
+      subtitle="Pages, bleed, and trim marks for the printer"
       onClose={onClose}
       width={520}
       footer={

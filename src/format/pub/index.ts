@@ -394,7 +394,7 @@ export function buildDocument(
           issues.push({
             page: pageNo,
             where,
-            detail: "Table flattened to text; cell borders, padding and column widths were lost.",
+            detail: "Table flattened to text; cell borders, padding, and column widths were lost.",
           });
         };
 
@@ -456,7 +456,7 @@ export function buildDocument(
             issues.push({
               page: pageNo,
               where,
-              detail: `Table rebuilt as a ${table.rows.length} × ${table.columns.length} editable grid with its stored column widths, row heights and cell text. Each cell's fill and rules are separate shape records, so those were not recovered.`,
+              detail: `Table rebuilt as a ${table.rows.length} × ${table.columns.length} editable grid with its stored column widths, row heights, and cell text. Each cell's fill and rules are separate shape records, so those were not recovered.`,
             });
             return;
           }
@@ -605,7 +605,7 @@ export function buildDocument(
     );
   }
   warnings.push(
-    "Publisher's layout format is proprietary: positions, text and pictures are recovered, but WordArt, wrapped text and complex shapes may be approximate.",
+    "Publisher's layout format is proprietary: positions, text, and pictures are recovered, but WordArt, wrapped text, and complex shapes may be approximate.",
   );
 
   if (unresolvedMasters.size) {

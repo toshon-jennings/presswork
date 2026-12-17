@@ -733,7 +733,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "flyer",
     name: "Event flyer",
-    blurb: "Bold display type, a warm gradient and a details block — ready for a date change.",
+    blurb: "Bold display type, a warm gradient, and a details block — ready for a date change.",
     swatch: "linear-gradient(135deg,#11201d 55%, #f2a43a 55%)",
     size: "Letter · portrait",
     build: flyer,
@@ -743,7 +743,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "newsletter",
     name: "Newsletter",
-    blurb: "A two-page serif newsletter with a masthead, columns and a pantry sidebar.",
+    blurb: "A two-page serif newsletter with a masthead, columns, and a pantry sidebar.",
     swatch: "linear-gradient(135deg,#d9c9a5 55%, #2c2a23 55%)",
     size: "Letter · 2 pages",
     build: newsletter,
@@ -753,7 +753,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "card",
     name: "Business card",
-    blurb: "A small, quiet card: warm paper, a terracotta spine and one good serif.",
+    blurb: "A small, quiet card: warm paper, a terracotta spine, and one good serif.",
     swatch: "linear-gradient(135deg,#f6f1e7 60%, #c2571f 60%)",
     size: "3.5 × 2 in",
     build: businessCard,

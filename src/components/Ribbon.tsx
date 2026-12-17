@@ -508,14 +508,14 @@ export function Ribbon(props: RibbonProps) {
               <FileAction icon="save" title="Save" blurb="Download the editable .presswork file" onClick={props.onSave} />
               <FileAction icon="pdf" title="Export as PDF" blurb="Press-ready pages with selectable text" onClick={props.onExportPdf} disabled={busy} />
               <FileAction icon="png" title="Export page as PNG" blurb="The current page as a high-resolution image" onClick={props.onExportPng} disabled={busy} />
-              <FileAction icon="letter" title="Page setup" blurb="Page size, orientation and margins" onClick={props.onPageSetup} />
+              <FileAction icon="letter" title="Page setup" blurb="Page size, orientation, and margins" onClick={props.onPageSetup} />
             </div>
             <div className="file-side">
               <div className="file-side-card">
                 <Icon name="pub" size={26} />
                 <h3>Your .pub files, opened</h3>
                 <p>
-                  Publisher's file format is undocumented. Presswork reads the compound document directly: pages, text boxes, pictures and
+                  Publisher's file format is undocumented. Presswork reads the compound document directly: pages, text boxes, pictures, and
                   shape geometry. Master pages and WordArt come through simplified, and the import report says what changed.
                 </p>
               </div>

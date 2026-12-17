@@ -1,6 +1,6 @@
-# Presswork plan — recent projects, security hardening and tests
+# Presswork plan — recent projects, security, branding and pages
 
-_Recorded: 17 December 2026. Work up to commit `b347228` (logo) is committed and pushed. The landing footer, privacy statement, profile link and What's new page are in the next commit._
+_Recorded: 17 December 2026. Work up to commit `9cee340` (footer, privacy statement, What's new and profile links) is committed and pushed. This documentation cleanup is in the working tree until the user asks for a commit._
 
 This plan keeps the whole thread in one place: what was built, the decisions
 made, the answers given, and what is still open. Read it with `ROADMAP.md`
@@ -10,13 +10,11 @@ made, the answers given, and what is still open. Read it with `ROADMAP.md`
 
 ## 1. Constraints
 
-- Do **not** commit or push. Changes stay uncommitted until the user asks.
+- Commit or push only when the user asks.
 - Keep the app local-only: no accounts, no cloud storage, no uploaded data.
 - Keep the existing `presswork.draft.v1` draft key and its behaviour.
-- Leave pre-existing work alone: `window-controls-overlay` changes,
-  `public/icons/`, `public/manifest.webmanifest`.
 - Follow project conventions; add a library only if the project already uses it
-  (except test-only tooling, where `jsdom` was needed).
+  (except test-only tooling, where `jsdom@26.1.0` is pinned).
 
 ---
 
@@ -113,9 +111,11 @@ time.
   upgrade without re-testing. `package.json` and `bun.lock` updated; an
   accidental `package-lock.json` was removed.
 
-**Verification (already run):**
+**Verification:**
 
-- `bun test` — 144 pass, 0 fail, 673 expect calls, 20 files.
+- At the time of this work: `bun test` — 144 pass, 0 fail, 673 expect calls,
+  20 files. Current suite (17 Dec 2026): **151 pass, 0 fail, 698 expect calls,
+  across 21 files**.
 - `npm run build` (`tsc -b && vite build`) — pass; only the existing
   large-chunk warning.
 - Focused run used during work: `bun test tests/security tests/format/cfb.test.ts`.
@@ -170,8 +170,9 @@ time.
   changes.**
 - **Checked 16 Dec 2026** with headless Chrome against the built app served
   with the `_headers` CSP header: app booted with the theme set and no CSP
-  violations or console errors; all 12 self-hosted font faces loaded with
-  widths distinct from the fallbacks; same-origin and `data:` images loaded
+  violations or console errors; every self-hosted font face present at that
+  check (12; the stylesheet now declares 15) loaded with widths distinct from
+  the fallbacks; same-origin and `data:` images loaded
   and rendered in the editor; the import worker started and imported a
   synthetic `.pub` (worker script fetched from the app origin, 1 page); PNG
   export produced a valid 173,591-byte PNG and PDF export a valid
@@ -265,18 +266,18 @@ time.
 
 - The start screen has a footer strip at the bottom (`StartScreen.tsx`,
   `.start-footer` in `styles.css`): left shows `Presswork 1.0.0 · © 2026
-  Toshon Jennings`; right links to Privacy, Third-party notices, Licence,
-  GitHub repo and GitHub profile (`https://github.com/toshon-jennings`).
+  Toshon Jennings`; right links to Privacy, What's new, Third-party notices,
+  Licence, GitHub repo and GitHub profile (`https://github.com/toshon-jennings`).
   External links open in a new tab with `rel="noopener noreferrer"`.
   The privacy page footer also links the author name and profile.
 - New static page `public/privacy.html` (copied to `dist/privacy.html`): plain
   English statement covering local file handling, the three `localStorage` keys
   (`presswork.draft.v1`, `presswork.recent.v1`, `presswork.theme.v1`), no
   cookies/analytics/external requests, GitHub Pages hosting logs, bundled
-  third-party code/fonts, changes and contact. Self-contained CSS with
-  light/dark `prefers-color-scheme`, bundled fonts, a strict meta CSP
-  (`default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src
-  'self'`), and links back to the app and repo.
+  third-party code/fonts, changes and contact. Shared CSS in `public/page.css`
+  with light/dark `prefers-color-scheme` and bundled fonts, a strict meta CSP
+  (`default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'`),
+  and links back to the app and repo.
 - Footer privacy link uses `./privacy.html`, so it works under the GitHub Pages
   subpath and in local preview/dev.
 - `README.md` privacy section corrected (it still mentioned Google Fonts) and
@@ -302,6 +303,18 @@ time.
   and reduced-motion handling, and implies a live feed while the app is static
   and offline-first.
 
+### 4.8 In-app info modals and Oxford commas — done 17 Dec 2026
+
+- Privacy and What's new in the start-screen footer are now buttons that open
+  `InfoDialog` (`src/components/InfoDialogs.tsx`) as modal windows instead of
+  new tabs. The static pages remain at `public/privacy.html` and
+  `public/whats-new.html` for direct links.
+- Privacy wording fixed: "or run a script on this site" (was "or run script on
+  this site").
+- Oxford commas applied across the privacy statement, What's new, footer copy,
+  and visible app strings (start screen, page setup, PDF export, template
+  blurbs, import report text).
+
 ---
 
 ## 5. Open follow-ups (not started)
@@ -326,7 +339,7 @@ Ordered by value:
    passphrase design); decide whether to build it.
 5. **Re-run checks after any of the above:** `bun test` and `npm run build`,
    plus a browser smoke test (start screen recents, import, open/save, export)
-   since the security tests are unit tests only.
+   since the suite has no browser end-to-end test.
 
 ---
 
@@ -337,7 +350,7 @@ Ordered by value:
 | `src/state/useEditor.ts` | Recent projects (`presswork.recent.v1`), draft/recent normalization on read, exported `loadDraftRecord` and `loadRecents` |
 | `index.html` | Google Fonts links removed; placeholder for the CSP meta tag |
 | `vite.config.ts` | Injects the theme script and the CSP meta tag; hashes every inline script |
-| `src/styles.css` | Local `@font-face` rules for the 12 shipped fonts; recent list styles |
+| `src/styles.css` | Local `@font-face` rules for the 15 shipped fonts; recent list and footer styles |
 | `public/_headers` | `Content-Security-Policy: frame-ancestors 'none'` for hosts that read `_headers` |
 | `src/components/StartScreen.tsx` | Up to 5 recent projects below Templates; hidden when empty |
 | `src/App.tsx` | Unified Recent list; wiring for recents and draft |
@@ -352,7 +365,7 @@ Ordered by value:
 | `src/format/cfb.ts` | Bounds/loop/size hardening of the CFB reader |
 | `src/format/pub/index.ts` | Escaped HTML/styles, cleaned font names |
 | `src/export/pdf.ts`, `src/export/png.ts` | Safe image source guards |
-| `src/components/Canvas.tsx`, `src/components/PageView.tsx`, `src/components/Ribbon.tsx`, `src/lib/theme.ts`, `src/lib/themeBoot.ts` | Pre-existing uncommitted edits — leave untouched |
+| `src/components/Canvas.tsx`, `src/components/PageView.tsx`, `src/components/Ribbon.tsx`, `src/lib/theme.ts`, `src/lib/themeBoot.ts` | Earlier theme and editor work, now committed; `Ribbon.tsx` also uses the new brand mark |
 | `tests/security/dom.ts` | jsdom DOM setup for tests |
 | `tests/security/html.test.ts` | 5 sanitizer tests |
 | `tests/security/images-colors.test.ts` | 5 image/colour tests |
@@ -368,8 +381,12 @@ Ordered by value:
 | `public/privacy.html` | Privacy statement page (static, light/dark, CSP meta) |
 | `public/whats-new.html` | What's new page (static, plain language, newest first; plain-language rule at the top) |
 | `public/page.css` | Shared styles for the privacy and What's new pages (light/dark) |
+| `src/components/InfoDialogs.tsx` | Privacy and What's new modal windows opened from the footer |
 | `src/components/StartScreen.tsx`, `src/styles.css` | Start-screen footer with version/copyright and links (Privacy, What's new, Third-party notices, Licence, GitHub repo, GitHub profile) |
 | `README.md` | Privacy section updated to match self-hosted fonts and local storage |
 
-Untracked from earlier work: `public/icons/`, `public/manifest.webmanifest`.
-`index.html` is modified for earlier work and still loads Google Fonts.
+All files above are tracked and committed. `public/icons/` and
+`public/manifest.webmanifest` are in the repo (the icons use the new mark), and
+`index.html` no longer loads Google Fonts; the 15 faces are self-hosted in
+`public/fonts/`. Current checks (17 Dec 2026): `bun test` 151 pass across 21
+files; `npm run build` pass.
