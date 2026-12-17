@@ -4,6 +4,8 @@ export interface PlacedRun {
   text: string;
   run: TextRun;
   width: number;
+  /** Width only: the space taken by a wrapped object between two runs. */
+  gap?: boolean;
 }
 
 export interface PlacedLine {

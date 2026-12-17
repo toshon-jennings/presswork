@@ -83,8 +83,8 @@ describe("Quill reader", () => {
 
   test("reads the TCD cell ends, keyed by the story's block index", () => {
     const quill = parseQuill(buildQuill());
-    // Each end but the last gains the two bytes of its closing paragraph mark.
-    expect(quill.tableCells.get(0)).toEqual([12, 22]);
+    // TCD ends are exclusive character offsets; the final cell can be left open.
+    expect(quill.tableCells.get(0)).toEqual([11, 22]);
   });
 
   test("zeroes return an empty result instead of a story", () => {

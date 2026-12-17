@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EditorApi } from "../state/useEditor";
 import type { Align, ShapeKind, TextObject, TextStyle } from "../model/types";
 import { FONT_CHOICES } from "../model/types";
@@ -9,6 +9,9 @@ import { readImageFile } from "../lib/files";
 import { sanitizeRichHtml } from "../model/html";
 import { loadLocalFontFile, localFontFamilies } from "../format/localFonts";
 import { applyInlineStyle, editorElement, focusEditor, readSelectionFormat } from "../lib/textSelection";
+import { LIVE_FIELDS } from "../format/fields";
+import { documentPalette, lowContrastPairs } from "../format/palette";
+import { csvTable, fillTemplate } from "../format/csv";
 
 export type RibbonTab = "home" | "insert" | "design" | "view" | "file";
 
@@ -51,6 +54,9 @@ export function Ribbon(props: RibbonProps) {
   const sizeFocused = useRef(false);
   const imageInput = useRef<HTMLInputElement>(null);
   const fontInput = useRef<HTMLInputElement>(null);
+  const csvInput = useRef<HTMLInputElement>(null);
+  const palette = useMemo(() => (doc ? documentPalette(doc) : []), [doc]);
+  const contrast = useMemo(() => (doc ? lowContrastPairs(doc) : []), [doc]);
   const [localNames, setLocalNames] = useState<string[]>(() => localFontFamilies());
   const [bgAll, setBgAll] = useState(false);
 
@@ -103,9 +109,59 @@ export function Ribbon(props: RibbonProps) {
     if (!editingId) return;
     const el = editorElement();
     if (!el) return;
+    const cellWrap = el.closest<HTMLElement>("[data-cell-index]");
+    const cellIndex = cellWrap ? Number(cellWrap.dataset.cellIndex) : NaN;
     api.updateObject(editingId, (obj) => {
       if (obj.kind === "text") obj.html = sanitizeRichHtml(el.innerHTML);
+      else if (obj.kind === "table" && Number.isInteger(cellIndex) && obj.cells[cellIndex]) {
+        obj.cells[cellIndex].html = sanitizeRichHtml(el.innerHTML);
+      }
     });
+  };
+
+  const insertField = (token: string) => {
+    const el = editingId ? editorElement() : null;
+    if (el) {
+      el.focus();
+      let inserted = false;
+      try {
+        inserted = document.execCommand("insertText", false, token);
+      } catch {
+        inserted = false;
+      }
+      if (!inserted || !el.textContent?.includes(token)) {
+        el.appendChild(document.createTextNode(token));
+      }
+      syncEditable();
+      return;
+    }
+    const target = selectedObjects.find((obj): obj is TextObject => obj.kind === "text");
+    if (target) {
+      api.updateObject(target.id, (obj) => {
+        if (obj.kind === "text") obj.html = sanitizeRichHtml(`${obj.html}<p>${token}</p>`);
+      });
+      return;
+    }
+    api.addText({ html: `<p>${token}</p>` });
+  };
+
+  const mergeCsvFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const table = csvTable(text);
+      if (!table.rows.length) {
+        props.notify("That CSV has headers but no rows to merge.", "error");
+        return;
+      }
+      api.apply((d) => {
+        const filled = fillTemplate(d, table.rows);
+        d.pages = filled.pages;
+      });
+      api.setPageIndex(0);
+      props.notify(`Filled the template page with ${table.rows.length} row${table.rows.length === 1 ? "" : "s"} from ${file.name}.`);
+    } catch (err) {
+      props.notify(err instanceof Error ? err.message : "That CSV could not be read.", "error");
+    }
   };
 
   const exec = (command: string, value?: string) => {
@@ -405,6 +461,16 @@ export function Ribbon(props: RibbonProps) {
               <BigButton icon="pages" label="Blank page" onClick={api.addPage} />
               <BigButton icon="pub" label="Publisher file" onClick={props.onImportPub} accent />
             </Group>
+            <Group label="Fields">
+              <div className="field-grid">
+                {LIVE_FIELDS.map((field) => (
+                  <SmallButton key={field.name} icon="pages" label={field.label} onClick={() => insertField(field.token)} />
+                ))}
+              </div>
+            </Group>
+            <Group label="CSV merge">
+              <SmallButton icon="file" label="Merge CSV" onClick={() => csvInput.current?.click()} />
+            </Group>
             <Group label="Shapes">
               <div className="shape-grid">
                 {SHAPES.map((item) => (
@@ -417,7 +483,7 @@ export function Ribbon(props: RibbonProps) {
             </Group>
             <Group label="Publisher">
               <div className="insert-note">
-                <Icon name="pub" size={22} />
+                <Icon name="pub" size={18} />
                 <div>
                   <strong>Open a .pub file</strong>
                   <span>Publisher 2002–2019 documents are read directly, in the browser.</span>
@@ -454,6 +520,23 @@ export function Ribbon(props: RibbonProps) {
               <Toggle label="Margin guides" checked={api.view.guides} onChange={(v) => api.setView({ guides: v })} />
               <Toggle label="Grid" checked={api.view.grid} onChange={(v) => api.setView({ grid: v })} />
               <Toggle label="Snap to guides" checked={api.view.snap} onChange={(v) => api.setView({ snap: v })} />
+            </Group>
+            <Group label="Palette">
+              <div className="palette-group">
+                <div className="swatch-row">
+                  {palette.map((entry) => (
+                    <span key={entry.color} className="swatch read-only" style={{ background: entry.color }} title={`${entry.color} · ${entry.count} use${entry.count === 1 ? "" : "s"}`} />
+                  ))}
+                </div>
+                {contrast.length > 0 ? (
+                  <div className="contrast-warning" title={contrast.map((pair) => `${pair.foreground} on ${pair.background} (page ${pair.page}): ${pair.ratio.toFixed(2)}:1`).join("\n")}>
+                    <strong>Low contrast</strong>
+                    <span>{contrast.length} text/background pair{contrast.length === 1 ? "" : "s"} below 4.5:1</span>
+                  </div>
+                ) : (
+                  <span className="contrast-ok">Text contrast is at least 4.5:1</span>
+                )}
+              </div>
             </Group>
             <Group label="Document">
               <div className="doc-summary">
@@ -542,6 +625,17 @@ export function Ribbon(props: RibbonProps) {
           } catch (err) {
             props.notify(err instanceof Error ? err.message : "That picture could not be added.", "error");
           }
+        }}
+      />
+      <input
+        ref={csvInput}
+        type="file"
+        accept=".csv,text/csv"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) await mergeCsvFile(file);
         }}
       />
       <input

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ChunkType, parseContents } from "../../src/format/pub/contents";
-import { buildDocument, type PubModel } from "../../src/format/pub/index";
+import { buildDocument, importPub, type PubModel } from "../../src/format/pub/index";
+import { parseProject, serializeProject } from "../../src/format/project";
 import { tableGrid } from "../../src/format/tableLayout";
 import { tableObject } from "../../src/model/doc";
 import { DEFAULT_TEXT_STYLE, type TableCell } from "../../src/model/types";
@@ -263,9 +264,9 @@ describe("table import", () => {
         ],
       ],
     ]);
-    // "One\rTwo\rThree": the first cell ends after "Two", the second at the end.
+    // "One\rTwo\rThree": the first cell ends after "Two"'s paragraph mark, the second at the end.
     const { doc, report } = buildDocument(
-      tableModel(["One", "Two", "Three"], twoCells, new Map([[0, [16, 32]]]), {
+      tableModel(["One", "Two", "Three"], twoCells, new Map([[0, [8, 13]]]), {
         rows: 1,
         columns: 2,
       }),
@@ -295,6 +296,69 @@ describe("table import", () => {
     expect(text).toBeDefined();
     expect(report.tables).toBe(1);
     expect(report.issues.some((issue) => issue.detail.startsWith("Table flattened"))).toBe(true);
+  });
+
+  test("table cell fills and rules from real Publisher fixtures reach the model", async () => {
+    const load = async (name: string) => {
+      const base = `tests/fixtures/publisher/officeimo/${name}/native-${name.toLowerCase()}`;
+      const bytes = new Uint8Array(await Bun.file(`${base}.pub`).arrayBuffer());
+      return importPub(bytes, `${base}.pub`, { measureText: false });
+    };
+    const fills = await load("TableUtilityPairFills");
+    const tables = fills.doc.pages[0].objects.filter((obj) => obj.kind === "table");
+    expect(tables).toHaveLength(2);
+    if (tables[0].kind !== "table" || tables[1].kind !== "table") return;
+    expect(tables[0].cells.map((cell) => cell.fill)).toEqual(["#ffe0a0", "#a0e0ff", undefined, "#b4f0b4"]);
+    expect(tables[0].cells[0].borders?.left).toEqual({ color: "#ff0000", width: 2 });
+    expect(tables[0].cells[0].borders?.top).toEqual({ color: "#0000ff", width: 3 });
+    expect(tables[0].cells[3].borders?.right).toEqual({ color: "#ff00ff", width: 4 });
+    expect(tables[0].cells[3].borders?.bottom).toEqual({ color: "#00ffff", width: 2 });
+    expect(tables[1].cells[1].borders).toBeUndefined();
+    expect(tables[1].cells[3].fill).toBe("#b4f0b4");
+    expect(fills.report.issues.some((issue) => /cell.*not recovered/i.test(issue.detail))).toBe(false);
+
+    const borders = await load("TableUtilityPairBorders");
+    const bordered = borders.doc.pages[0].objects.filter((obj) => obj.kind === "table");
+    if (bordered[1].kind !== "table") return;
+    expect(bordered[1].cells[0].fill).toBeUndefined();
+    expect(bordered[1].cells[0].borders?.left).toEqual({ color: "#ff0000", width: 2 });
+
+    const styled = await load("TableUtilityPairStyled");
+    const styledTables = styled.doc.pages[0].objects.filter((obj) => obj.kind === "table");
+    if (styledTables[0].kind !== "table") return;
+    expect(styledTables[0].cells[2].borders?.top).toEqual({ color: "#800080", width: 1 });
+    expect(styledTables[0].cells[3].fill).toBe("#b4f0b4");
+  });
+
+  test("merged table cells keep their spans, text, fills, and rules", async () => {
+    const base = "tests/fixtures/publisher/officeimo/TableMergedDecoration/native-tablemergeddecoration";
+    const bytes = new Uint8Array(await Bun.file(`${base}.pub`).arrayBuffer());
+    const { doc, report } = importPub(bytes, `${base}.pub`, { measureText: false });
+    const table = doc.pages[0].objects.find((obj) => obj.kind === "table");
+    expect(table).toBeDefined();
+    if (!table || table.kind !== "table") return;
+    expect(table.cells.map((cell) => [cell.row, cell.col, cell.rowSpan, cell.colSpan])).toEqual([
+      [0, 0, 1, 2],
+      [0, 2, 1, 1],
+      [0, 3, 1, 1],
+      [1, 0, 2, 1],
+      [1, 1, 1, 1],
+      [2, 1, 1, 1],
+      [1, 2, 2, 2],
+    ]);
+    const text = table.cells.map((cell) => cell.html.replace(/<[^>]+>/g, "").trim());
+    expect(text).toEqual(["Horizontal", "R1C3", "R1C4", "Vertical", "R2C2", "R3C2", "BlockSecond line"]);
+    expect(table.cells[0].fill).toBe("#ffe0a0");
+    expect(table.cells[3].fill).toBe("#a0e0ff");
+    expect(table.cells[6].fill).toBe("#b4f0b4");
+    expect(table.cells[0].borders?.left).toEqual({ color: "#008000", width: 0.5 });
+    expect(report.issues.some((issue) => issue.detail.startsWith("Table flattened"))).toBe(false);
+
+    const reopened = parseProject(serializeProject(doc));
+    const again = reopened.pages[0].objects.find((obj) => obj.kind === "table");
+    if (!again || again.kind !== "table") return;
+    expect(again.cells.map((cell) => cell.fill)).toEqual(table.cells.map((cell) => cell.fill));
+    expect(again.cells.map((cell) => cell.borders)).toEqual(table.cells.map((cell) => cell.borders));
   });
 
   test("a merged cell spans its columns in the drawn grid", () => {

@@ -5,6 +5,7 @@ import type { EditorApi } from "../state/useEditor";
 import { readImageFile } from "../lib/files";
 import { sanitizeRichHtml } from "../model/html";
 import { PageView } from "./PageView";
+import type { ImportBadge } from "../format/importBadges";
 
 type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
@@ -43,6 +44,8 @@ interface CanvasProps {
   api: EditorApi;
   onImageDropped: (src: string, size: { w: number; h: number }) => void;
   notify: (message: string, kind?: "info" | "error") => void;
+  importBadges?: ImportBadge[];
+  onBadgeClick?: (badge: ImportBadge) => void;
 }
 
 const HANDLE_CURSORS: Record<Handle, string> = {
@@ -56,7 +59,7 @@ const HANDLE_CURSORS: Record<Handle, string> = {
   w: "ew-resize",
 };
 
-export function Canvas({ api, onImageDropped, notify }: CanvasProps) {
+export function Canvas({ api, onImageDropped, notify, importBadges = [], onBadgeClick }: CanvasProps) {
   const { doc, page, zoom, view, selection, selectedObjects, editingId } = api;
   const shellRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -505,6 +508,30 @@ export function Canvas({ api, onImageDropped, notify }: CanvasProps) {
                         }}
                       />
                     ))}
+                  {importBadges
+                    .filter((badge) => badge.page === api.pageIndex + 1)
+                    .map((badge, index) => {
+                      const obj = badge.objectId ? page.objects.find((entry) => entry.id === badge.objectId) : undefined;
+                      const left = obj ? Math.max(2, obj.x * zoom) : 8;
+                      const top = obj ? Math.max(2, obj.y * zoom - 20) : 8 + index * 24;
+                      return (
+                        <button
+                          key={badge.id}
+                          type="button"
+                          className={`import-badge ${badge.severity}`}
+                          style={{ left, top }}
+                          title={badge.detail}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (obj) api.setSelection([obj.id]);
+                            onBadgeClick?.(badge);
+                          }}
+                        >
+                          {badge.label}
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
               <div className="stage-caption">

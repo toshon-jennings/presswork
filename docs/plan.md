@@ -317,6 +317,18 @@ time.
 
 ---
 
+## 4.9 Approved plan: fixtures, wrap, tables, preflight and helpers — done 17 Dec 2026 (uncommitted)
+
+All four phases of the approved plan are implemented in the working tree:
+
+- **Phase 0:** tracked fixtures under `tests/fixtures/publisher/` (OfficeIMO MIT, Apache POI Apache 2.0), SHA-256 list, notices, diff baseline. See `docs/handoff.md` and `tests/fixtures/publisher/README.md`.
+- **Phase 1:** text wrap end to end: Contents fields 0x04/0x05/0x46/0x47 and Escher 0x383–0x387, `WrapStyle` + `wrapAround`/`wrapIds`, `src/format/textWrap.ts`, wrapped line layout and shrink-to-fit, editor painting, PNG/PDF, Inspector controls, save/reopen. Tight, through, rotated and grouped outlines use the bounding rectangle and say so in the report.
+- **Phase 2:** start-screen sample `.pub`, browser end-to-end script (`bun run e2e`).
+- **Phase 3:** table cell fills and rules from CELLS type `0xa0`, merged cells, drawn in editor/PNG/PDF, save/reopen, Publisher PDF diffs recorded.
+- **Phase 4:** preflight in the PDF export dialog, on-page import badges, live fields (`{{page}}`, `{{pages}}`, `{{date}}`, `{{title}}`), PICT v2 and WMF/EMF text and bitmaps, Word paste cleanup, document palette with contrast warnings, and CSV template merge.
+
+Remaining approximations are listed under “Still open after this work” in `docs/handoff.md`.
+
 ## 5. Open follow-ups (not started)
 
 Ordered by value:
@@ -337,9 +349,10 @@ Ordered by value:
    `tests/security/storage.test.ts`.
 4. **Optional at-rest encryption** for draft/recent snapshots (WebCrypto
    passphrase design); decide whether to build it.
-5. **Re-run checks after any of the above:** `bun test` and `npm run build`,
-   plus a browser smoke test (start screen recents, import, open/save, export)
-   since the suite has no browser end-to-end test.
+5. ~~**Re-run checks and add a browser smoke test**~~ — **done 17 Dec 2026**;
+   `bun test` (179 tests across 23 files), `bun run build` and `bun run e2e`
+   (headless Chrome: start screen, sample `.pub`, edit, PDF/PNG export) pass.
+   Optional at-rest encryption (item 4) is still undecided.
 
 ---
 

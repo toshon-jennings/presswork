@@ -54,6 +54,28 @@ export type ShapeKind =
   | "arrow"
   | "line";
 
+export type WrapMode = "none" | "square" | "topBottom";
+export type WrapSides = "both" | "left" | "right" | "largest";
+
+export interface WrapStyle {
+  mode: WrapMode;
+  sides: WrapSides;
+  /** Space kept clear around the object, in points. */
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export const NO_WRAP: WrapStyle = {
+  mode: "none",
+  sides: "both",
+  top: 6,
+  right: 6,
+  bottom: 6,
+  left: 6,
+};
+
 interface ObjectBase {
   id: string;
   name: string;
@@ -65,6 +87,8 @@ interface ObjectBase {
   opacity: number;
   locked: boolean;
   shadow: ShadowStyle;
+  /** How text in front frames flows around this object. */
+  wrap: WrapStyle;
 }
 
 export interface TextObject extends ObjectBase {
@@ -74,6 +98,10 @@ export interface TextObject extends ObjectBase {
   fill: FillStyle;
   stroke: StrokeStyle;
   radius: number;
+  /** False stops this frame from flowing around other objects. */
+  wrapAround: boolean;
+  /** IDs of the objects this frame wraps around, as stored in a Publisher file. */
+  wrapIds?: string[];
 }
 
 export interface ImageObject extends ObjectBase {
@@ -94,6 +122,20 @@ export interface ShapeObject extends ObjectBase {
 }
 
 /** One cell of a table: a grid rectangle, its text and its own type style. */
+/** One solid rule along a table cell edge, in points. */
+export interface TableEdgeRule {
+  color: string;
+  width: number;
+}
+
+/** Rules painted on the four edges of a table cell. */
+export interface TableCellBorders {
+  top?: TableEdgeRule;
+  right?: TableEdgeRule;
+  bottom?: TableEdgeRule;
+  left?: TableEdgeRule;
+}
+
 export interface TableCell {
   /** Zero-based grid row and column of the cell's top-left corner. */
   row: number;
@@ -102,6 +144,10 @@ export interface TableCell {
   colSpan: number;
   html: string;
   style: TextStyle;
+  /** Solid cell background, or absent for no fill. */
+  fill?: string;
+  /** Cell edge rules, or absent when the cell has none. */
+  borders?: TableCellBorders;
 }
 
 /**

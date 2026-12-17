@@ -69,6 +69,12 @@ export interface ShapeInfo {
   borderImageId: number | null;
   cropType: number | null;
   table: TableInfo | null;
+  /** Contents field 4: wrap mode, e.g. 0x100 = none. */
+  wrapTypeRaw: number | null;
+  /** Contents field 5: side control (0x101 left, 0x102 right, 0x103 largest). */
+  wrapSideRaw: number | null;
+  /** Shape sequence numbers this text frame wraps around (field 0x47). */
+  wrapRefs: number[];
 }
 
 export interface PageInfo {
@@ -334,6 +340,9 @@ function parseShapeChunk(r: BinReader, chunk: ContentChunk, result: ContentsResu
     borderImageId: null,
     cropType: null,
     table: null,
+    wrapTypeRaw: null,
+    wrapSideRaw: null,
+    wrapRefs: [],
   };
   // A table record keeps its grid in blocks 0x66–0x6d.
   const table: TableInfo = {
@@ -367,6 +376,41 @@ function parseShapeChunk(r: BinReader, chunk: ContentChunk, result: ContentsResu
       case 0xb7:
         if (info.data !== 0) shape.cropType = info.data;
         break;
+      case 0x04:
+        if (info.type === 0x10) shape.wrapTypeRaw = info.data;
+        break;
+      case 0x05:
+        if (info.type === 0x10) shape.wrapSideRaw = info.data;
+        break;
+      case 0x46:
+        // Wrap reference count; the list itself is in field 0x47.
+        break;
+      case 0x47: {
+        // A container of 0x68 blocks, each holding one shape sequence number.
+        const limit = Math.min(end, info.dataOffset + info.dataLength);
+        r.seek(Math.min(limit, info.dataOffset + 4));
+        let refGuard = 0;
+        while (r.stillReading(limit) && refGuard++ < 500) {
+          const child = parseBlock(r, true);
+          if (child.type === 0x68 && child.id === 0 && shape.wrapRefs.length < 500) {
+            shape.wrapRefs.push(child.data);
+          }
+          if (child.type === BlockType.GENERAL_CONTAINER && child.id === 0 && shape.wrapRefs.length === 0) {
+            // Tolerate a repeated reference wrapper if one appears.
+            const innerEnd = Math.min(limit, child.dataOffset + child.dataLength);
+            r.seek(Math.min(innerEnd, child.dataOffset + 4));
+            let innerGuard = 0;
+            while (r.stillReading(innerEnd) && innerGuard++ < 500) {
+              const item = parseBlock(r, true);
+              if (item.type === 0x68 && item.id === 0 && shape.wrapRefs.length < 500) shape.wrapRefs.push(item.data);
+              skipBlock(r, item);
+            }
+            r.seek(innerEnd);
+          }
+        }
+        r.seek(limit);
+        break;
+      }
       case 0x66:
         table.rows = info.data;
         break;
@@ -439,13 +483,19 @@ function parseCellsChunk(r: BinReader, chunk: ContentChunk): TableCellInfo[] {
   let guard = 0;
   while (r.stillReading(end) && guard++ < 500) {
     const block = parseBlock(r);
+    const payloadEnd = Math.min(end, block.dataOffset + block.dataLength);
     if (block.type === BlockType.GENERAL_CONTAINER) {
-      const payloadEnd = Math.min(end, block.dataOffset + block.dataLength);
       // The cells hang off the array block, id 0x02.
       if (block.id === 0x02) readCellRecords(r, payloadEnd, cells);
       r.seek(payloadEnd);
+    } else if (block.type === 0xa0 && block.id === 0x02) {
+      // Real files wrap the cell array in a length-prefixed block whose
+      // children are the same cell containers.
+      r.seek(Math.min(payloadEnd, block.dataOffset + 4));
+      readCellRecords(r, payloadEnd, cells);
+      r.seek(payloadEnd);
     } else {
-      skipBlock(r, block);
+      r.seek(payloadEnd);
     }
   }
   return cells;

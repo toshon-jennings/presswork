@@ -19,7 +19,73 @@ interface Pen {
   width: number;
 }
 
-type Handle = Brush | Pen;
+interface Font {
+  kind: "font";
+  height: number;
+}
+
+type Handle = Brush | Pen | Font;
+
+/** A compact 3 × 5 bitmap font for metafile text, enough for labels and captions. */
+const GLYPHS: Record<string, string[]> = {
+  A: ["010", "101", "111", "101", "101"],
+  B: ["110", "101", "110", "101", "110"],
+  C: ["011", "100", "100", "100", "011"],
+  D: ["110", "101", "101", "101", "110"],
+  E: ["111", "100", "110", "100", "111"],
+  F: ["111", "100", "110", "100", "100"],
+  G: ["011", "100", "101", "101", "011"],
+  H: ["101", "101", "111", "101", "101"],
+  I: ["111", "010", "010", "010", "111"],
+  J: ["001", "001", "001", "101", "010"],
+  K: ["101", "101", "110", "101", "101"],
+  L: ["100", "100", "100", "100", "111"],
+  M: ["101", "111", "111", "101", "101"],
+  N: ["101", "111", "111", "111", "101"],
+  O: ["010", "101", "101", "101", "010"],
+  P: ["110", "101", "110", "100", "100"],
+  Q: ["010", "101", "101", "111", "011"],
+  R: ["110", "101", "110", "101", "101"],
+  S: ["011", "100", "010", "001", "110"],
+  T: ["111", "010", "010", "010", "010"],
+  U: ["101", "101", "101", "101", "111"],
+  V: ["101", "101", "101", "101", "010"],
+  W: ["101", "101", "111", "111", "101"],
+  X: ["101", "101", "010", "101", "101"],
+  Y: ["101", "101", "010", "010", "010"],
+  Z: ["111", "001", "010", "100", "111"],
+  "0": ["111", "101", "101", "101", "111"],
+  "1": ["010", "110", "010", "010", "111"],
+  "2": ["110", "001", "010", "100", "111"],
+  "3": ["110", "001", "010", "001", "110"],
+  "4": ["101", "101", "111", "001", "001"],
+  "5": ["111", "100", "110", "001", "110"],
+  "6": ["011", "100", "110", "101", "010"],
+  "7": ["111", "001", "010", "010", "010"],
+  "8": ["010", "101", "010", "101", "010"],
+  "9": ["010", "101", "011", "001", "110"],
+  ".": ["000", "000", "000", "000", "010"],
+  ",": ["000", "000", "000", "010", "100"],
+  "!": ["010", "010", "010", "000", "010"],
+  "?": ["110", "001", "010", "000", "010"],
+  "-": ["000", "000", "111", "000", "000"],
+  "_": ["000", "000", "000", "000", "111"],
+  ":": ["000", "010", "000", "010", "000"],
+  "/": ["001", "001", "010", "100", "100"],
+  "(": ["010", "100", "100", "100", "010"],
+  ")": ["010", "001", "001", "001", "010"],
+  "'": ["010", "010", "000", "000", "000"],
+  "\"": ["101", "101", "000", "000", "000"],
+  "+": ["000", "010", "111", "010", "000"],
+  "=": ["000", "111", "000", "111", "000"],
+  "&": ["010", "101", "010", "101", "011"],
+  "%": ["101", "001", "010", "100", "101"],
+  "#": ["101", "111", "101", "111", "101"],
+  "@": ["010", "101", "111", "100", "011"],
+  "*": ["000", "101", "010", "101", "000"],
+  "<": ["001", "010", "100", "010", "001"],
+  ">": ["100", "010", "001", "010", "100"],
+};
 
 /**
  * Pictures are drawn at this many pixels per final pixel and averaged down, so
@@ -56,8 +122,10 @@ export class MetafilePainter {
   private background: Color = [255, 255, 255, 255];
   private opaque = false;
   private position = { x: 0, y: 0 };
-  private saved: { brush: Brush | null; pen: Pen | null; window: Window; position: { x: number; y: number } }[] = [];
+  private saved: { brush: Brush | null; pen: Pen | null; window: Window; position: { x: number; y: number }; textColor: Color; fontHeight: number }[] = [];
   private reported = new Set<string>();
+  private textColor: Color = [0, 0, 0, 255];
+  private fontHeight = 12;
 
   constructor(window: Window, width: number, height: number) {
     this.window = window;
@@ -129,6 +197,19 @@ export class MetafilePainter {
     return this.create({ kind: "pen", color: colorRefToColor(color), width: Math.abs(width) }, at);
   }
 
+  createFont(height: number, at?: number): number {
+    const size = Math.max(1, Math.abs(height) || 12);
+    return this.create({ kind: "font", height: size }, at);
+  }
+
+  setTextColor(color: number): void {
+    this.textColor = colorRefToColor(color);
+  }
+
+  setFontSize(height: number): void {
+    this.fontHeight = Math.max(1, Math.abs(height) || 12);
+  }
+
   deleteObject(index: number): void {
     this.objects.delete(index);
   }
@@ -137,7 +218,8 @@ export class MetafilePainter {
     const object = this.objects.get(index);
     if (!object) return;
     if (object.kind === "pen") this.pen = object;
-    else this.brush = object;
+    else if (object.kind === "brush") this.brush = object;
+    else this.fontHeight = object.height;
   }
 
   save(): void {
@@ -146,6 +228,8 @@ export class MetafilePainter {
       pen: this.pen,
       window: this.window,
       position: { ...this.position },
+      textColor: this.textColor,
+      fontHeight: this.fontHeight,
     });
   }
 
@@ -156,6 +240,8 @@ export class MetafilePainter {
     this.pen = state.pen;
     this.window = state.window;
     this.position = state.position;
+    this.textColor = state.textColor;
+    this.fontHeight = state.fontHeight;
   }
 
   moveTo(x: number, y: number): void {
@@ -226,9 +312,73 @@ export class MetafilePainter {
     }
   }
 
-  /** Text needs a font: say so instead of drawing nothing. */
-  text(): void {
-    this.note("text in the picture was not drawn, because it needs a font.");
+  /**
+   * Draws a short text run with the built-in bitmap font. Metafiles name the
+   * Windows fonts installed on the author's machine, which cannot travel with
+   * the file, so a simple glyph set keeps the words in the right place.
+   */
+  text(x?: number, y?: number, value = ""): void {
+    if (!value) return;
+    const [deviceX, baseline] = this.point(x ?? this.position.x, y ?? this.position.y);
+    const fontPixels = Math.max(5, Math.min(400, this.fontHeight * Math.min(this.scaleX(), this.scaleY())));
+    const dot = Math.max(1, Math.round(fontPixels / 7));
+    const advance = 4 * dot;
+    const top = baseline - 5 * dot;
+    let cursor = deviceX;
+    for (const raw of value.replace(/\r/g, "").split("\n")) {
+      for (const ch of raw) {
+        const glyph = GLYPHS[ch.toUpperCase()] ?? (ch === " " ? null : GLYPHS["?"]);
+        if (glyph) {
+          for (let row = 0; row < 5; row++) {
+            for (let col = 0; col < 3; col++) {
+              if (glyph[row][col] === "1") {
+                this.raster.fillRect(cursor + col * dot, top + row * dot, dot, dot, this.textColor);
+              }
+            }
+          }
+        }
+        cursor += advance;
+      }
+      cursor = deviceX;
+    }
+  }
+
+  /** Draws a decoded DIB into a logical destination rectangle. */
+  drawDib(
+    image: DecodedDib,
+    destLeft: number,
+    destTop: number,
+    destRight: number,
+    destBottom: number,
+    srcLeft = 0,
+    srcTop = 0,
+    srcWidth = image.width,
+    srcHeight = image.height,
+  ): void {
+    const [x1, y1] = this.point(destLeft, destTop);
+    const [x2, y2] = this.point(destRight, destBottom);
+    const left = Math.round(Math.min(x1, x2));
+    const right = Math.round(Math.max(x1, x2));
+    const top = Math.round(Math.min(y1, y2));
+    const bottom = Math.round(Math.max(y1, y2));
+    const dw = right - left;
+    const dh = bottom - top;
+    if (dw <= 0 || dh <= 0) return;
+    const sx = srcWidth || image.width;
+    const sy = srcHeight || image.height;
+    for (let y = 0; y < dh; y++) {
+      const py = top + y;
+      if (py < 0 || py >= this.raster.height) continue;
+      const srcY = srcTop + Math.min(sy - 1, Math.floor(((y + 0.5) / dh) * sy));
+      for (let x = 0; x < dw; x++) {
+        const px = left + x;
+        if (px < 0 || px >= this.raster.width) continue;
+        const srcX = srcLeft + Math.min(sx - 1, Math.floor(((x + 0.5) / dw) * sx));
+        if (srcX < 0 || srcY < 0 || srcX >= image.width || srcY >= image.height) continue;
+        const offset = (srcY * image.width + srcX) * 4;
+        this.raster.blend(px, py, [image.pixels[offset], image.pixels[offset + 1], image.pixels[offset + 2], image.pixels[offset + 3]]);
+      }
+    }
   }
 
   point(x: number, y: number): [number, number] {
@@ -261,6 +411,87 @@ export class MetafilePainter {
     if (this.pen.width === 0) return SUPERSAMPLE;
     return Math.max(SUPERSAMPLE, this.pen.width * ((this.scaleX() + this.scaleY()) / 2));
   }
+}
+
+export interface DecodedDib {
+  width: number;
+  height: number;
+  pixels: Uint8ClampedArray;
+}
+
+/**
+ * Decodes a Windows DIB (BITMAPINFOHEADER plus pixels), the bitmap payload
+ * inside WMF and EMF records. Top-down and bottom-up rows, 1/4/8-bit palettes,
+ * 16-bit 5-5-5, 24-bit and 32-bit pixels are handled; RLE is refused.
+ */
+export function decodeDib(view: DataView, offset: number, end: number): DecodedDib | null {
+  if (offset < 0 || offset + 40 > end || offset + 40 > view.byteLength) return null;
+  const headerSize = view.getUint32(offset, true);
+  if (headerSize < 40 || offset + headerSize > end) return null;
+  const rawWidth = view.getInt32(offset + 4, true);
+  const rawHeight = view.getInt32(offset + 8, true);
+  const bpp = view.getUint16(offset + 14, true);
+  const compression = view.getUint32(offset + 16, true);
+  const colorsUsed = view.getUint32(offset + 32, true);
+  const width = Math.abs(rawWidth);
+  const height = Math.abs(rawHeight);
+  if (!width || !height || width > 20000 || height > 20000) return null;
+  if (compression !== 0 && compression !== 3) return null;
+  if (![1, 4, 8, 16, 24, 32].includes(bpp)) return null;
+  const paletteCount = bpp <= 8 ? colorsUsed || 1 << bpp : 0;
+  const paletteAt = offset + headerSize;
+  const pixelsAt = paletteAt + paletteCount * 4;
+  if (pixelsAt > end) return null;
+  const palette: Array<[number, number, number]> = [];
+  for (let i = 0; i < paletteCount; i++) {
+    const p = paletteAt + i * 4;
+    palette.push([view.getUint8(p + 2), view.getUint8(p + 1), view.getUint8(p)]);
+  }
+  const stride = Math.floor((width * bpp + 31) / 32) * 4;
+  if (pixelsAt + stride * height > end) return null;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  const topDown = rawHeight < 0;
+  for (let y = 0; y < height; y++) {
+    const srcY = topDown ? y : height - 1 - y;
+    const row = pixelsAt + srcY * stride;
+    for (let x = 0; x < width; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 255;
+      if (bpp === 24) {
+        const p = row + x * 3;
+        b = view.getUint8(p);
+        g = view.getUint8(p + 1);
+        r = view.getUint8(p + 2);
+      } else if (bpp === 32) {
+        const p = row + x * 4;
+        b = view.getUint8(p);
+        g = view.getUint8(p + 1);
+        r = view.getUint8(p + 2);
+        a = view.getUint8(p + 3) || 255;
+      } else if (bpp === 16) {
+        const value = view.getUint16(row + x * 2, true);
+        r = Math.round(((value >> 10) & 31) * 255 / 31);
+        g = Math.round(((value >> 5) & 31) * 255 / 31);
+        b = Math.round((value & 31) * 255 / 31);
+      } else {
+        const byte = view.getUint8(row + Math.floor(x / (8 / bpp)));
+        const shift = 8 - bpp - (x % (8 / bpp)) * bpp;
+        const index = (byte >> shift) & ((1 << bpp) - 1);
+        const entry = palette[index] ?? [0, 0, 0];
+        r = entry[0];
+        g = entry[1];
+        b = entry[2];
+      }
+      const out = (y * width + x) * 4;
+      pixels[out] = r;
+      pixels[out + 1] = g;
+      pixels[out + 2] = b;
+      pixels[out + 3] = a;
+    }
+  }
+  return { width, height, pixels };
 }
 
 function roundedOutline(left: number, top: number, right: number, bottom: number, rx: number, ry: number): number[] {

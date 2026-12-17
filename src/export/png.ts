@@ -1,7 +1,9 @@
 import { parseRichText, type TextRun } from "../model/html";
+import { resolveDocFields } from "../format/fields";
 import type { Doc, FillStyle, Page, ShapeObject, TableObject, TextObject } from "../model/types";
 import { hexToRgba } from "../model/render";
 import { cellObjects, placedCells } from "../format/tableLayout";
+import { exclusionsForText, type WrapExclusion } from "../format/textWrap";
 import { safeImageSrc } from "../lib/files";
 import {
   fitText,
@@ -172,12 +174,12 @@ function drawJustifiedRun(
   return x;
 }
 
-function drawTextBlock(ctx: CanvasRenderingContext2D, obj: TextObject): void {
+function drawTextBlock(ctx: CanvasRenderingContext2D, obj: TextObject, exclusions: WrapExclusion[] = []): void {
   const s = obj.style;
   const padding = s.padding;
   const { columns, gap, colW, boxH } = objectTextMetrics(obj);
   // Shrink to fit first, the same way the PDF export does.
-  const fitted = fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH);
+  const fitted = fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH, undefined, exclusions);
   const textObj = fitted.obj;
   const layout = fitted.layout;
 
@@ -269,8 +271,31 @@ function drawTableObject(ctx: CanvasRenderingContext2D, obj: TableObject): void 
     }
   }
   ctx.shadowColor = "transparent";
+  const placed = placedCells(obj);
+  for (const spot of placed) {
+    const cell = obj.cells[spot.index];
+    if (cell?.fill) {
+      ctx.fillStyle = cell.fill;
+      ctx.fillRect(spot.x, spot.y, spot.w, spot.h);
+    }
+    const borders = cell?.borders;
+    if (borders) {
+      const line = (x1: number, y1: number, x2: number, y2: number, rule: { color: string; width: number }) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = rule.color;
+        ctx.lineWidth = rule.width;
+        ctx.stroke();
+      };
+      if (borders.top) line(spot.x, spot.y, spot.x + spot.w, spot.y, borders.top);
+      if (borders.right) line(spot.x + spot.w, spot.y, spot.x + spot.w, spot.y + spot.h, borders.right);
+      if (borders.bottom) line(spot.x, spot.y + spot.h, spot.x + spot.w, spot.y + spot.h, borders.bottom);
+      if (borders.left) line(spot.x, spot.y, spot.x, spot.y + spot.h, borders.left);
+    }
+  }
   const cells = cellObjects(obj);
-  for (const spot of placedCells(obj)) {
+  for (const spot of placed) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(spot.x, spot.y, spot.w, spot.h);
@@ -319,7 +344,8 @@ function drawImageCover(
   ctx.restore();
 }
 
-export async function exportPagePng(doc: Doc, pageIndex: number, requestedScale = 2): Promise<string> {
+export async function exportPagePng(source: Doc, pageIndex: number, requestedScale = 2): Promise<string> {
+  const doc = resolveDocFields(source);
   await document.fonts.ready.catch(() => undefined);
   const page = doc.pages[Math.max(0, Math.min(doc.pages.length - 1, pageIndex))];
   if (!page) throw new Error("No page to export.");
@@ -414,7 +440,7 @@ export async function exportPagePng(doc: Doc, pageIndex: number, requestedScale 
     // Text frames clip their content, exactly like the editor's overflow:hidden.
     roundedRectPath(ctx, obj.x, obj.y, obj.w, obj.h, obj.radius);
     ctx.clip();
-    drawTextBlock(ctx, obj);
+    drawTextBlock(ctx, obj, exclusionsForText(page, obj));
     ctx.restore();
   }
   return canvas.toDataURL("image/png");

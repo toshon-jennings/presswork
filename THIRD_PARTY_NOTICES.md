@@ -49,6 +49,26 @@ implementation. libmspub is licensed under the MPL-2.0; its source is not
 redistributed here. A copy of the license is available at
 https://www.mozilla.org/en-US/MPL/2.0/.
 
+## Test fixtures from OfficeIMO and Apache POI
+
+Publisher test files and their Publisher-exported reference PDFs live under
+`tests/fixtures/publisher/`. They are not part of the app bundle; they are used
+for import and export checks. The start-screen sample at
+`public/samples/native-authored.pub` is the same unmodified OfficeIMO file;
+its provenance is in `public/samples/README.md`.
+
+- **EvotecIT/OfficeIMO** — <https://github.com/EvotecIT/OfficeIMO> — MIT
+  licence, © 2022 Evotec. Publisher-authored fixtures are from
+  `Sources/OfficeIMO.Publisher.Tests/Fixtures/NativeComparison` and
+  `native-authored.pub`/`.pdf` at commit
+  `cf50651d0416a603b85fe0e339a83109bc5b66da`; the licence text is in
+  `tests/fixtures/publisher/officeimo/LICENSE.txt`.
+- **Apache POI** — <https://github.com/apache/poi> — Apache License 2.0.
+  `SampleNewsletter.pub` and `SampleBrochure.pub` are from
+  `test-data/publisher` at commit
+  `66109187d12b72696ea02101cec765d77d9bbdc9`. The licence and NOTICE are in
+  `tests/fixtures/publisher/apache-poi/`.
+
 ## Bundled fonts
 
 The PDF export carries these families in the file, so the text keeps its own

@@ -13,6 +13,7 @@ import { exportPagePng } from "../src/export/png";
 import { importPub } from "../src/format/pub/index";
 import { canvasPast, isCut, TOO_TALL_PT, type FrameCheck, type PageCheck } from "../src/format/fitReport";
 import { fitText, objectTextMetrics, runFont, runSize } from "../src/format/textRender";
+import { exclusionsForText } from "../src/format/textWrap";
 import { parseRichText } from "../src/model/html";
 import type { Doc, Page, TextObject } from "../src/model/types";
 
@@ -130,7 +131,7 @@ async function measure(input: { pubBase64: string; fileName: string }): Promise<
       const frameEl = host.querySelector<HTMLElement>(`[data-obj="${CSS.escape(obj.id)}"]`);
       const bodyEl = frameEl?.querySelector<HTMLElement>(".text-body") ?? null;
       if (!frameEl || !bodyEl) continue;
-      frames.push(checkOf(obj, frameEl, bodyEl));
+      frames.push(checkOf(obj, frameEl, bodyEl, page));
     }
     pages.push({ index, frames });
   }
@@ -138,10 +139,10 @@ async function measure(input: { pubBase64: string; fileName: string }): Promise<
 }
 
 /** Every fact the report needs about one text frame, at the size it paints. */
-function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement): FrameCheck {
+function checkOf(obj: TextObject, frameEl: HTMLElement, bodyEl: HTMLElement, page: Page): FrameCheck {
   const { colW, columns, boxH } = objectTextMetrics(obj);
   const paragraphs = parseRichText(obj.html, obj.style.align);
-  const fitted = fitText(paragraphs, obj, colW, columns, boxH);
+  const fitted = fitText(paragraphs, obj, colW, columns, boxH, undefined, exclusionsForText(page, obj));
   const body = bodyEl.getBoundingClientRect();
   const overflow = domOverflow(bodyEl, clipRight(frameEl, bodyEl));
   return {
@@ -237,7 +238,7 @@ async function buildSheet(): Promise<SheetResult> {
       const frameEl = host.querySelector<HTMLElement>(`[data-obj="${CSS.escape(obj.id)}"]`);
       const bodyEl = frameEl?.querySelector<HTMLElement>(".text-body") ?? null;
       if (!frameEl || !bodyEl) continue;
-      const frame = checkOf(obj, frameEl, bodyEl);
+      const frame = checkOf(obj, frameEl, bodyEl, page);
       const cut = isCut(frame);
       if (!frame.shrunk && !cut) continue;
       if (frame.shrunk) shrunk++;

@@ -5,6 +5,7 @@
  */
 
 import {
+  decodeDib,
   deviceSize,
   MetafilePainter,
   SUPERSAMPLE,
@@ -26,6 +27,7 @@ const RECORD = {
   CREATEBRUSHINDIRECT: 0x02fc,
   DELETEOBJECT: 0x01f0,
   SETBKCOLOR: 0x0201,
+  SETTEXTCOLOR: 0x0209,
   SETWINDOWORG: 0x020b,
   SETWINDOWEXT: 0x020c,
   LINETO: 0x0213,
@@ -164,18 +166,39 @@ export function drawWmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
       case RECORD.ROUNDRECT:
         painter.roundRectangle(i16(6), i16(4), i16(2) + 1, i16(0) + 1, i16(8), i16(10));
         break;
-      case RECORD.TEXTOUT:
-      case RECORD.EXTTEXTOUT:
-      case RECORD.CREATEFONTINDIRECT:
-        painter.text();
+      case RECORD.SETTEXTCOLOR:
+        painter.setTextColor(u32(0));
         break;
+      case RECORD.CREATEFONTINDIRECT:
+        painter.createFont(i16(0));
+        break;
+      case RECORD.TEXTOUT: {
+        const count = Math.max(0, Math.min(10000, i16(0)));
+        const padded = count + (count & 1);
+        const y = i16(2 + padded);
+        const x = i16(4 + padded);
+        painter.text(x, y, readAnsi(view, params + 2, count));
+        break;
+      }
+      case RECORD.EXTTEXTOUT: {
+        const y = i16(0);
+        const x = i16(2);
+        const count = Math.max(0, Math.min(10000, i16(4)));
+        painter.text(x, y, readAnsi(view, params + 16, count));
+        break;
+      }
       case RECORD.STRETCHDIB:
       case RECORD.DIBSTRETCHBLT:
-      case RECORD.SETDIBTODEV:
       case RECORD.DIBBITBLT:
+        drawWmfBitmap(painter, view, params, at + recordBytes, fn);
+        break;
+      case RECORD.SETDIBTODEV:
+        // SETDIBTODEV carries scan lines rather than a full DIB header.
+        painter.note("a scan-line bitmap inside the picture was not drawn.");
+        break;
       case RECORD.BITBLT:
       case RECORD.STRETCHBLT:
-        painter.note("a bitmap inside the picture was not drawn.");
+        painter.note("a bitmap reference without inline pixels was not drawn.");
         break;
       default:
         break;
@@ -184,6 +207,67 @@ export function drawWmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
   }
 
   return { raster: painter.raster.resample(SUPERSAMPLE), notes: painter.notes };
+}
+
+/** Latin-1 text from a record, bounded by the record's own end. */
+function readAnsi(view: DataView, at: number, count: number): string {
+  let out = "";
+  for (let i = 0; i < count; i++) {
+    const offset = at + i;
+    if (offset < 0 || offset >= view.byteLength) break;
+    const code = view.getUint8(offset);
+    if (code === 0) break;
+    out += String.fromCharCode(code);
+  }
+  return out;
+}
+
+function findDib(view: DataView, from: number, end: number): number | null {
+  for (let at = from; at + 40 <= end; at += 2) {
+    const header = view.getUint32(at, true);
+    if (header === 12 || header === 40 || header === 52 || header === 56 || header === 108 || header === 124) {
+      return at;
+    }
+  }
+  return null;
+}
+
+function drawWmfBitmap(painter: MetafilePainter, view: DataView, params: number, end: number, fn: number): void {
+  if (end - params <= 24) return; // an empty blit draws nothing
+  const i16 = (offset: number) => (params + offset + 2 <= end ? view.getInt16(params + offset, true) : 0);
+  const stretch = fn === RECORD.STRETCHDIB;
+  // META_STRETCHDIB puts the DIB immediately after ten 16-bit fields; the
+  // older blit records hold offsets and a DIB further into the record.
+  let dibAt = params + (stretch ? 22 : 22);
+  let image = decodeDib(view, dibAt, end);
+  if (!image) {
+    const found = findDib(view, params + 14, end);
+    if (found != null) {
+      dibAt = found;
+      image = decodeDib(view, dibAt, end);
+    }
+  }
+  if (!image) {
+    painter.note("a bitmap inside the picture had a DIB header this reader could not decode.");
+    return;
+  }
+  const destY = stretch ? i16(14) : i16(12);
+  const destX = stretch ? i16(16) : i16(14);
+  const destWidth = stretch ? i16(18) : i16(16);
+  const destHeight = stretch ? i16(20) : i16(18);
+  const srcWidth = image.width;
+  const srcHeight = image.height;
+  painter.drawDib(
+    image,
+    destX,
+    destY,
+    destX + (destWidth || srcWidth),
+    destY + (destHeight || srcHeight),
+    0,
+    0,
+    srcWidth,
+    srcHeight,
+  );
 }
 
 /** A record that overstates its count must stop at its own end, not read on. */

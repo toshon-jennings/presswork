@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Doc, Page, SceneObject, TableObject, TextObject } from "../model/types";
 import { fontStack } from "../model/types";
-import { escapeHtml, htmlForDisplay, parseRichText, sanitizeRichHtml, scaleHtmlLengths } from "../model/html";
+import { cleanWordHtml, escapeHtml, htmlForDisplay, parseRichText, sanitizeRichHtml, scaleHtmlLengths } from "../model/html";
+import { fieldContext, resolveFields, type FieldContext } from "../format/fields";
 import { fitText, objectTextMetrics } from "../format/textRender";
+import { exclusionsForText, type WrapExclusion } from "../format/textWrap";
 import { cellObjects as buildCellObjects, placedCells } from "../format/tableLayout";
 import { boxShadowCss, clipPathForShape, fillCss, safeColor, shadowCss, shapeRadius, strokeCss } from "../model/render";
 import { safeImageSrc } from "../lib/files";
@@ -39,6 +41,10 @@ export function PageView({
   onObjectPointerDown,
   className = "",
 }: PageViewProps) {
+  const fieldCtx = useMemo(
+    () => fieldContext(doc, Math.max(0, doc.pages.findIndex((entry) => entry.id === page.id))),
+    [doc.title, doc.pages.length, page.id],
+  );
   return (
     <div className={`page-shell ${className}`} style={{ width: doc.pageW * scale, height: doc.pageH * scale }}>
       <div
@@ -68,6 +74,8 @@ export function PageView({
             key={obj.id}
             doc={doc}
             obj={obj}
+            fieldCtx={fieldCtx}
+            exclusions={obj.kind === "text" ? exclusionsForText(page, obj) : []}
             editing={editingId === obj.id}
             interactive={interactive}
             onTextChange={onTextChange}
@@ -89,6 +97,8 @@ export function PageView({
 interface ObjectProps {
   doc: Doc;
   obj: SceneObject;
+  fieldCtx: FieldContext;
+  exclusions?: WrapExclusion[];
   editing: boolean;
   interactive: boolean;
   onTextChange?: (id: string, html: string, commit: boolean) => void;
@@ -99,7 +109,7 @@ interface ObjectProps {
   onPointerDown?: (event: React.PointerEvent, id: string) => void;
 }
 
-function ObjectView({ doc, obj, editing, interactive, onTextChange, onTableCellChange, onTextFocus, onTextBlur, onDoubleClick, onPointerDown }: ObjectProps) {
+function ObjectView({ doc, obj, fieldCtx, exclusions = [], editing, interactive, onTextChange, onTableCellChange, onTextFocus, onTextBlur, onDoubleClick, onPointerDown }: ObjectProps) {
   const baseStyle: React.CSSProperties = {
     left: obj.x,
     top: obj.y,
@@ -110,11 +120,12 @@ function ObjectView({ doc, obj, editing, interactive, onTextChange, onTableCellC
     pointerEvents: interactive ? "auto" : "none",
   };
 
-  if (obj.kind === "text") return <TextView obj={obj} style={baseStyle} editing={editing} interactive={interactive} {...{ onTextChange, onTextFocus, onTextBlur, onDoubleClick, onPointerDown }} />;
+  if (obj.kind === "text") return <TextView obj={obj} fieldCtx={fieldCtx} style={baseStyle} exclusions={exclusions} editing={editing} interactive={interactive} {...{ onTextChange, onTextFocus, onTextBlur, onDoubleClick, onPointerDown }} />;
   if (obj.kind === "table") {
     return (
       <TableView
         obj={obj}
+        fieldCtx={fieldCtx}
         style={baseStyle}
         editing={editing}
         interactive={interactive}
@@ -205,7 +216,9 @@ function ObjectView({ doc, obj, editing, interactive, onTextChange, onTableCellC
 
 interface TextViewProps {
   obj: TextObject;
+  fieldCtx: FieldContext;
   style: React.CSSProperties;
+  exclusions?: WrapExclusion[];
   editing: boolean;
   interactive: boolean;
   onTextChange?: (id: string, html: string, commit: boolean) => void;
@@ -215,7 +228,7 @@ interface TextViewProps {
   onPointerDown?: (event: React.PointerEvent, id: string) => void;
 }
 
-function TextView({ obj, style, editing, interactive, onTextChange, onTextFocus, onTextBlur, onDoubleClick, onPointerDown }: TextViewProps) {
+function TextView({ obj, fieldCtx, style, exclusions = [], editing, interactive, onTextChange, onTextFocus, onTextBlur, onDoubleClick, onPointerDown }: TextViewProps) {
   const s = obj.style;
   const alignItems = s.valign === "middle" ? "center" : s.valign === "bottom" ? "flex-end" : "flex-start";
   return (
@@ -246,6 +259,8 @@ function TextView({ obj, style, editing, interactive, onTextChange, onTextFocus,
       >
         <TextBody
           obj={obj}
+          fieldCtx={fieldCtx}
+          exclusions={exclusions}
           editing={editing}
           onChange={(html) => onTextChange?.(obj.id, html, false)}
           onCommit={(html) => onTextChange?.(obj.id, html, true)}
@@ -259,6 +274,7 @@ function TextView({ obj, style, editing, interactive, onTextChange, onTextFocus,
 
 interface TableViewProps {
   obj: TableObject;
+  fieldCtx: FieldContext;
   style: React.CSSProperties;
   editing: boolean;
   interactive: boolean;
@@ -273,7 +289,7 @@ interface TableViewProps {
  * own text. Double-clicking the table starts editing; clicking a cell edits
  * that cell, and its text is saved when the cell loses focus.
  */
-function TableView({ obj, style, editing, interactive, onCellChange, onTextFocus, onDoubleClick, onPointerDown }: TableViewProps) {
+function TableView({ obj, fieldCtx, style, editing, interactive, onCellChange, onTextFocus, onDoubleClick, onPointerDown }: TableViewProps) {
   const [activeCell, setActiveCell] = useState<number | null>(null);
   const placed = useMemo(() => placedCells(obj), [obj]);
   const cells = useMemo(() => buildCellObjects(obj), [obj]);
@@ -301,6 +317,7 @@ function TableView({ obj, style, editing, interactive, onCellChange, onTextFocus
     >
       {placed.map((spot) => {
         const cell = cells[spot.index];
+        const rawCell = obj.cells[spot.index];
         const cellStyle = cell.style;
         const alignItems =
           cellStyle.valign === "middle" ? "center" : cellStyle.valign === "bottom" ? "flex-end" : "flex-start";
@@ -308,6 +325,8 @@ function TableView({ obj, style, editing, interactive, onCellChange, onTextFocus
           <div
             key={spot.index}
             className="table-cell"
+            data-cell-index={spot.index}
+            data-table-id={obj.id}
             style={{
               position: "absolute",
               left: spot.x - obj.x,
@@ -318,6 +337,7 @@ function TableView({ obj, style, editing, interactive, onCellChange, onTextFocus
               display: "flex",
               alignItems,
               overflow: "hidden",
+              background: rawCell?.fill,
             }}
             onPointerDown={(event) => {
               if (!editing) return;
@@ -328,6 +348,7 @@ function TableView({ obj, style, editing, interactive, onCellChange, onTextFocus
           >
             <TextBody
               obj={cell}
+              fieldCtx={fieldCtx}
               editing={editing && activeCell === spot.index}
               onChange={(html) => onCellChange(obj.id, spot.index, html)}
               onCommit={(html) => onCellChange(obj.id, spot.index, html)}
@@ -337,12 +358,56 @@ function TableView({ obj, style, editing, interactive, onCellChange, onTextFocus
           </div>
         );
       })}
+      {placed.map((spot) => {
+        const borders = obj.cells[spot.index]?.borders;
+        if (!borders) return null;
+        const x = spot.x - obj.x;
+        const y = spot.y - obj.y;
+        const edges: Array<{ edge: string; rule: { color: string; width: number }; style: React.CSSProperties }> = [];
+        if (borders.top) {
+          edges.push({
+            edge: "top",
+            rule: borders.top,
+            style: { left: x, top: y - borders.top.width / 2, width: spot.w, height: borders.top.width },
+          });
+        }
+        if (borders.right) {
+          edges.push({
+            edge: "right",
+            rule: borders.right,
+            style: { left: x + spot.w - borders.right.width / 2, top: y, width: borders.right.width, height: spot.h },
+          });
+        }
+        if (borders.bottom) {
+          edges.push({
+            edge: "bottom",
+            rule: borders.bottom,
+            style: { left: x, top: y + spot.h - borders.bottom.width / 2, width: spot.w, height: borders.bottom.width },
+          });
+        }
+        if (borders.left) {
+          edges.push({
+            edge: "left",
+            rule: borders.left,
+            style: { left: x - borders.left.width / 2, top: y, width: borders.left.width, height: spot.h },
+          });
+        }
+        return edges.map(({ edge, rule, style }) => (
+          <div
+            key={`${spot.index}-${edge}`}
+            className="table-cell-rule"
+            style={{ position: "absolute", background: rule.color, pointerEvents: "none", ...style }}
+          />
+        ));
+      })}
     </div>
   );
 }
 
 interface TextBodyProps {
   obj: TextObject;
+  fieldCtx: FieldContext;
+  exclusions?: WrapExclusion[];
   editing: boolean;
   onChange: (html: string) => void;
   onCommit: (html: string) => void;
@@ -351,15 +416,19 @@ interface TextBodyProps {
 }
 
 /** The text of a frame or a table cell, sized the way the exports paint it. */
-function TextBody({ obj, editing, onChange, onCommit, onFocus, onBlur }: TextBodyProps) {
+function TextBody({ obj, fieldCtx, exclusions = [], editing, onChange, onCommit, onFocus, onBlur }: TextBodyProps) {
   const s = obj.style;
-  const safeHtml = useMemo(() => sanitizeRichHtml(obj.html), [obj.html]);
+  const safeHtml = useMemo(
+    () => sanitizeRichHtml(editing ? obj.html : resolveFields(obj.html, fieldCtx)),
+    [obj.html, editing, fieldCtx.page, fieldCtx.pages, fieldCtx.title, fieldCtx.date],
+  );
   // The exports shrink text until it fits the frame. Measure the same way here
   // so the screen shows the size that prints instead of a clipped overflow.
-  const fitScale = useMemo(() => {
+  const fitted = useMemo(() => {
     const { colW, columns, boxH } = objectTextMetrics(obj);
-    return fitText(parseRichText(safeHtml, s.align), obj, colW, columns, boxH).scale;
-  }, [safeHtml, obj, s.align, s.columns, s.columnGap, s.fontSize, s.lineHeight, s.padding]);
+    return fitText(parseRichText(safeHtml, s.align), obj, colW, columns, boxH, undefined, exclusions);
+  }, [safeHtml, obj, s.align, s.columns, s.columnGap, s.fontSize, s.lineHeight, s.padding, exclusions]);
+  const fitScale = fitted.scale;
   // Inline pt sizes come from Publisher and older templates; the canvas is
   // painted 1 unit = 1 CSS px, so normalise pt to px for display only.
   const displayHtml = fitScale === 1 ? htmlForDisplay(safeHtml) : scaleHtmlLengths(htmlForDisplay(safeHtml), fitScale);
@@ -375,10 +444,77 @@ function TextBody({ obj, editing, onChange, onCommit, onFocus, onBlur }: TextBod
     columnGap: s.columns > 1 ? s.columnGap : undefined,
   };
 
-  return editing ? (
-    <EditableText html={displayHtml} style={textStyle} onChange={onChange} onCommit={onCommit} onFocus={onFocus} onBlur={onBlur} />
-  ) : (
-    <div className="text-body" style={textStyle} dangerouslySetInnerHTML={{ __html: displayHtml }} />
+  if (editing) {
+    return (
+      <EditableText html={displayHtml} style={textStyle} onChange={onChange} onCommit={onCommit} onFocus={onFocus} onBlur={onBlur} />
+    );
+  }
+
+  if (!exclusions.length) {
+    return <div className="text-body" style={textStyle} dangerouslySetInnerHTML={{ __html: displayHtml }} />;
+  }
+
+  // Wrapped frames paint the shared layout's line intervals, so the editor
+  // agrees with both exporters even where CSS columns cannot follow the flow.
+  const { colW, columns, gap, boxH } = objectTextMetrics(obj);
+  const layout = fitted.layout;
+  let startOffset = 0;
+  if (s.valign === "middle") startOffset = Math.max(0, (boxH - layout.maxColumnHeight) / 2);
+  else if (s.valign === "bottom") startOffset = Math.max(0, boxH - layout.maxColumnHeight);
+  const columnY = new Array<number>(columns).fill(0);
+  return (
+    <div
+      className="text-body wrapped-text"
+      style={{ position: "relative", width: "100%", height: "100%", fontFamily: fontStack(s.fontFamily), color: s.color }}
+    >
+      {layout.lines.map((entry, index) => {
+        const column = layout.colForLine[index];
+        const colX = column * (colW + gap);
+        const yTop = startOffset + columnY[column];
+        columnY[column] += entry.spaceBefore + entry.lineHeight + entry.spaceAfter;
+        const extra = entry.justify && entry.spaces > 0 ? Math.max(0, (entry.width - entry.line.width) / entry.spaces) : 0;
+        return (
+          <div
+            key={index}
+            style={{
+              position: "absolute",
+              left: colX + entry.xOffset,
+              top: yTop + entry.spaceBefore,
+              width: entry.width,
+              height: entry.lineHeight,
+              lineHeight: `${entry.lineHeight}px`,
+              whiteSpace: "pre",
+              textAlign: entry.align,
+              wordSpacing: extra || undefined,
+            }}
+          >
+            {entry.line.runs.map((placed, runIndex) => {
+              if (placed.gap) {
+                return <span key={runIndex} style={{ display: "inline-block", width: placed.width }} />;
+              }
+              const run = placed.run;
+              const isLast = runIndex === entry.line.runs.length - 1;
+              return (
+                <span
+                  key={runIndex}
+                  style={{
+                    fontFamily: fontStack(run.family ?? s.fontFamily),
+                    fontSize: run.size ?? s.fontSize * fitScale,
+                    fontWeight: run.bold || s.bold ? 700 : undefined,
+                    fontStyle: run.italic || s.italic ? "italic" : undefined,
+                    textDecoration: run.underline || s.underline ? "underline" : undefined,
+                    color: run.color ?? s.color,
+                    letterSpacing: `${run.letterSpacing ?? (s.letterSpacing ?? 0) * fitScale}px`,
+                  }}
+                >
+                  {isLast ? placed.text.replace(/\s+$/, "") : placed.text}
+                </span>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -470,7 +606,7 @@ function EditableText({ html, style, onChange, onCommit, onFocus, onBlur }: Edit
         event.preventDefault();
         const rich = data.getData("text/html");
         const plain = data.getData("text/plain");
-        const html = rich ? sanitizeRichHtml(rich) : plain ? escapeHtml(plain).replace(/\r\n?|\n/g, "<br>") : "";
+        const html = rich ? cleanWordHtml(rich) : plain ? escapeHtml(plain).replace(/\r\n?|\n/g, "<br>") : "";
         if (html) insertHtml(html);
       }}
       onDrop={(event) => {
@@ -481,7 +617,7 @@ function EditableText({ html, style, onChange, onCommit, onFocus, onBlur }: Edit
         if (!rich && !plain) return;
         event.preventDefault();
         event.stopPropagation();
-        const html = rich ? sanitizeRichHtml(rich) : escapeHtml(plain).replace(/\r\n?|\n/g, "<br>");
+        const html = rich ? cleanWordHtml(rich) : escapeHtml(plain).replace(/\r\n?|\n/g, "<br>");
         if (html) insertHtml(html);
       }}
       onFocus={onFocus}

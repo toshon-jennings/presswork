@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, type RecentProject } from "./state/useEditor";
 import { createDoc } from "./model/doc";
 import type { PubImportReport } from "./format/pub";
+import { badgesFromReport, type ImportBadge } from "./format/importBadges";
 import { importPubInWorker } from "./lib/pubImport";
 import { normalizeDoc, parseProject, serializeProject } from "./format/project";
 import { checkDocumentSize, createSaver, downloadBlob, downloadDataUrl, safeFilename } from "./lib/files";
@@ -29,6 +30,7 @@ export default function App() {
   const [modal, setModal] = useState<ModalState>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [importInfo, setImportInfo] = useState<{ report: PubImportReport; badges: ImportBadge[] } | null>(null);
   const projectInput = useRef<HTMLInputElement>(null);
   const pubInput = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<number | null>(null);
@@ -104,12 +106,14 @@ export default function App() {
           api.setDoc(normalizeDoc(result.doc), { recentId: `pub:${file.name}` });
           api.markSaved();
           requestAnimationFrame(() => api.fitZoom());
+          setImportInfo({ report: result.report, badges: badgesFromReport(result.report) });
           setModal({ kind: "import", report: result.report });
           notify(`Opened ${file.name} · ${result.report.pageCount} page${result.report.pageCount === 1 ? "" : "s"} imported.`);
         } else {
           const text = new TextDecoder().decode(bytes);
           const doc = parseProject(text);
           saver.current.reset();
+          setImportInfo(null);
           api.setDoc(doc, { recentId: `file:${file.name}` });
           api.markSaved();
           requestAnimationFrame(() => api.fitZoom());
@@ -125,8 +129,26 @@ export default function App() {
     [api, notify],
   );
 
+  const openSample = useCallback(async () => {
+    try {
+      setBusy("Loading the sample .pub…");
+      const sampleUrl = new URL("samples/native-authored.pub", document.baseURI).href;
+      const response = await fetch(sampleUrl);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = await response.arrayBuffer();
+      setBusy(null);
+      const file = new File([bytes], "native-authored.pub", { type: "application/vnd.ms-publisher" });
+      await loadFiles([file]);
+    } catch (error) {
+      setBusy(null);
+      const detail = error instanceof Error ? ` (${error.message})` : "";
+      notify(`The sample .pub could not be loaded${detail}. Check your connection and try again.`, "error");
+    }
+  }, [loadFiles, notify]);
+
   const startBlank = useCallback(() => {
     saver.current.reset();
+    setImportInfo(null);
     api.setDoc(createDoc({ title: "Untitled publication" }));
     requestAnimationFrame(() => api.fitZoom());
     setTab("home");
@@ -145,6 +167,7 @@ export default function App() {
   const openRecent = useCallback(
     (entry: RecentProject) => {
       saver.current.reset();
+      setImportInfo(null);
       api.setDoc(entry.doc, { recentId: entry.id, savedAt: entry.savedAt });
       requestAnimationFrame(() => api.fitZoom());
       setTab("home");
@@ -161,6 +184,7 @@ export default function App() {
   const newPublication = useCallback(() => {
     if (!confirmLeave()) return;
     saver.current.reset();
+    setImportInfo(null);
     api.setDoc(null);
     setTab("home");
   }, [api, confirmLeave]);
@@ -168,6 +192,7 @@ export default function App() {
   const closePublication = useCallback(() => {
     if (!confirmLeave()) return;
     saver.current.reset();
+    setImportInfo(null);
     api.setDoc(null);
     setTab("home");
   }, [api, confirmLeave]);
@@ -341,6 +366,7 @@ export default function App() {
       <PageSetupDialog api={api} onClose={() => setModal(null)} />
     ) : modal?.kind === "exportPdf" && api.doc ? (
       <ExportPdfDialog
+        doc={api.doc}
         pageCount={api.doc.pages.length}
         currentPage={api.pageIndex}
         pageW={api.doc.pageW}
@@ -378,7 +404,15 @@ export default function App() {
           />
           <div className="workbench">
             {api.view.pagePane && <PagePane api={api} />}
-            <Canvas api={api} onImageDropped={(src, size) => api.addImage(src, size)} notify={notify} />
+            <Canvas
+              api={api}
+              onImageDropped={(src, size) => api.addImage(src, size)}
+              notify={notify}
+              importBadges={importInfo?.badges ?? []}
+              onBadgeClick={(badge) => {
+                if (!badge.objectId && importInfo) setModal({ kind: "import", report: importInfo.report });
+              }}
+            />
             {api.view.inspector && <Inspector api={api} onPageSetup={() => setModal({ kind: "pageSetup" })} notify={notify} />}
           </div>
           <StatusBar api={api} />
@@ -388,6 +422,7 @@ export default function App() {
           onTemplate={startTemplate}
           onBlank={startBlank}
           onFiles={loadFiles}
+          onSample={openSample}
           recents={api.recents}
           hasDraft={api.hasDraft}
           onRecent={openRecent}

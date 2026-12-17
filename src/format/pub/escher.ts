@@ -52,6 +52,7 @@ const F = {
   ADJUST_2: 0x0148,
   ADJUST_3: 0x0149,
   GEOM_BOOL_PROPS: 0x017f,
+  FILL_BOOL_PROPS: 0x01bf,
   FILL_TYPE: 0x0180,
   FILL_COLOR: 0x0181,
   FILL_OPACITY: 0x0182,
@@ -66,6 +67,11 @@ const F = {
   SHADOW_OFFSET_X: 0x0205,
   SHADOW_OFFSET_Y: 0x0206,
   SHADOW_BOOL_PROPS: 0x023f,
+  WRAP_TIGHT: 0x0383,
+  WRAP_LEFT: 0x0384,
+  WRAP_TOP: 0x0385,
+  WRAP_RIGHT: 0x0386,
+  WRAP_BOTTOM: 0x0387,
   XS: 0x2001,
   YS: 0x2002,
   XE: 0x2003,
@@ -73,6 +79,8 @@ const F = {
   SHAPE_ID: 0x6801,
 } as const;
 
+const FLAG_USE_FILL = 1 << 20;
+const FLAG_FILLED = 1 << 4;
 const FLAG_USE_LINE = 1 << 19;
 const FLAG_LINE = 1 << 3;
 const FLAG_USE_SHADOW = 1 << 1;
@@ -123,6 +131,10 @@ export interface EscherShape {
   columnSpacingEmu: number | null;
   shadow: EscherShadow | null;
   crop: { top: number; bottom: number; left: number; right: number } | null;
+  /** Wrap distances in EMU; null when the file stores none. */
+  wrapDistancesEmu: { left: number; top: number; right: number; bottom: number } | null;
+  /** True when the tight/through outline flag (0x383) is present. */
+  wrapTight: boolean;
 }
 
 export interface EscherElement {
@@ -137,10 +149,26 @@ export interface EscherImage {
   data: Uint8Array | null;
 }
 
+export interface EscherTableArtwork {
+  /** Sequence number of the table this fill or edge belongs to. */
+  tableId: number;
+  /** 0 = cell fill, 1 = horizontal rule, 2 = vertical rule. */
+  kind: number;
+  cellIndex: number | null;
+  row: number | null;
+  col: number | null;
+  endRow: number | null;
+  endCol: number | null;
+  fill: EscherFill | null;
+  fillEnabled: boolean;
+  lineWidthEmu: number | null;
+}
+
 export interface EscherResult {
   shapes: Map<number, EscherShape>;
   topLevel: EscherElement[];
   delayIndices: number[];
+  tableArtwork?: EscherTableArtwork[];
 }
 
 /** A record that claims more bytes than the stream holds means the file is cut. */
@@ -228,6 +256,7 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
   const delayIndices: number[] = [];
   const shapes = new Map<number, EscherShape>();
   const topLevel: EscherElement[] = [];
+  const tableArtwork: EscherTableArtwork[] = [];
   let order = 0;
 
   const dgg = findContainer(r, fakeRoot, [T.DGG_CONTAINER]);
@@ -287,9 +316,49 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
 
     r.seek(sp.contentsOffset);
     const cData = findContainer(r, sp, [T.CLIENT_DATA]);
-    if (!cData) return null;
-    const dataValues = extractEscherValues(r, cData);
+    const dataValues = cData ? extractEscherValues(r, cData) : new Map<number, number>();
     const seqNum = dataValues.get(F.SHAPE_ID);
+    r.seek(sp.contentsOffset);
+    const anchorRecord = findContainer(r, sp, [T.CLIENT_ANCHOR]);
+    const anchorValues = anchorRecord ? extractEscherValues(r, anchorRecord) : null;
+    if ((seqNum === undefined || seqNum === 0) && anchorValues) {
+      const tableId = anchorValues.get(0x6802);
+      if (tableId !== undefined) {
+        // Table cell fills and rules are stored as utility shapes with id 0.
+        // Their client anchor carries the table id and grid coordinates, and
+        // their local FOPT properties carry the colour and line width.
+        let fill: EscherFill | null = null;
+        let fillEnabled = true;
+        let lineWidthEmu: number | null = null;
+        r.seek(sp.contentsOffset);
+        const utilityFopt = findContainer(r, sp, [T.FOPT]);
+        if (utilityFopt) {
+          const fopt = extractFOPTValues(r, utilityFopt);
+          const s = fopt.scalar;
+          const flags = s.get(F.FILL_BOOL_PROPS);
+          const disabled =
+            flags !== undefined && (flags & FLAG_USE_FILL) !== 0 && (flags & FLAG_FILLED) === 0;
+          fillEnabled = !disabled;
+          fill = disabled ? null : getFill(s, fopt.complex, delayIndices);
+          lineWidthEmu = s.get(F.LINE_WIDTH) ?? null;
+        }
+        const rawKind = anchorValues.get(0x2001);
+        const kind = rawKind === 1 || rawKind === 2 ? rawKind : 0;
+        tableArtwork.push({
+          tableId: tableId >>> 0,
+          kind,
+          cellIndex: anchorValues.has(0x2003) ? anchorValues.get(0x2003)! >>> 0 : null,
+          row: anchorValues.has(0x2004) ? anchorValues.get(0x2004)! >>> 0 : null,
+          col: anchorValues.has(0x2005) ? anchorValues.get(0x2005)! >>> 0 : null,
+          endRow: anchorValues.has(0x2006) ? anchorValues.get(0x2006)! >>> 0 : null,
+          endCol: anchorValues.has(0x2007) ? anchorValues.get(0x2007)! >>> 0 : null,
+          fill,
+          fillEnabled,
+          lineWidthEmu,
+        });
+      }
+      return null;
+    }
     if (seqNum === undefined) return null;
 
     const info: EscherShape = {
@@ -308,6 +377,8 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
       columnSpacingEmu: null,
       shadow: null,
       crop: null,
+      wrapDistancesEmu: null,
+      wrapTight: false,
     };
 
     r.seek(sp.contentsOffset);
@@ -350,7 +421,11 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
         }
       }
 
-      info.fill = getFill(s, fopt.complex, delayIndices);
+      const fillFlags = s.get(F.FILL_BOOL_PROPS);
+      // A text frame can carry a fill colour but switch filling off with
+      // useFilled=1, filled=0. Without this check it paints a blue box.
+      const fillDisabled = fillFlags !== undefined && (fillFlags & FLAG_USE_FILL) !== 0 && (fillFlags & FLAG_FILLED) === 0;
+      info.fill = fillDisabled ? null : getFill(s, fopt.complex, delayIndices);
 
       const rotation = s.get(F.ROTATION);
       if (rotation !== undefined) {
@@ -366,6 +441,21 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
         right: s.get(F.TEXT_RIGHT) ?? DEFAULT_MARGIN,
         bottom: s.get(F.TEXT_BOTTOM) ?? DEFAULT_MARGIN,
       };
+
+      if (
+        s.has(F.WRAP_LEFT) ||
+        s.has(F.WRAP_TOP) ||
+        s.has(F.WRAP_RIGHT) ||
+        s.has(F.WRAP_BOTTOM)
+      ) {
+        info.wrapDistancesEmu = {
+          left: (s.get(F.WRAP_LEFT) ?? 0) | 0,
+          top: (s.get(F.WRAP_TOP) ?? 0) | 0,
+          right: (s.get(F.WRAP_RIGHT) ?? 0) | 0,
+          bottom: (s.get(F.WRAP_BOTTOM) ?? 0) | 0,
+        };
+      }
+      info.wrapTight = s.has(F.WRAP_TIGHT) || fopt.complex.has(F.WRAP_TIGHT);
 
       if (tertiary) {
         const numColumns = tertiary.get(F.NUM_COLUMNS);
@@ -505,7 +595,7 @@ export function parseEscherStm(bytes: Uint8Array): EscherResult {
     r.seek(dg.contentsOffset + dg.contentsLength + tailLength(dg.type));
   }
 
-  return { shapes, topLevel, delayIndices };
+  return { shapes, topLevel, delayIndices, tableArtwork };
 }
 
 function lineExists(flags: number | undefined, geomFlags: number | undefined): boolean {

@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "bun test",
     "diff": "bun scripts/diff.ts",
+    "e2e": "bun scripts/e2e.ts",
     "fitcheck": "bun scripts/fitCheck.ts"
   },
   "dependencies": {

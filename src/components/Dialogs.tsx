@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EditorApi } from "../state/useEditor";
 import type { PubImportReport } from "../format/pub";
 import { scaleHtmlLengths } from "../model/html";
-import { PAGE_PRESETS } from "../model/types";
+import { PAGE_PRESETS, type Doc } from "../model/types";
+import { preflightDoc, preflightSummary } from "../format/preflight";
 import { Icon } from "./Icon";
 import { downloadBlob, safeFilename } from "../lib/files";
 import { ColorField, NumberInput, Toggle } from "./Controls";
@@ -223,6 +224,7 @@ function pageList(from: number, to: number): number[] {
 }
 
 export function ExportPdfDialog({
+  doc,
   pageCount,
   currentPage,
   pageW,
@@ -232,6 +234,7 @@ export function ExportPdfDialog({
   onClose,
   onExport,
 }: {
+  doc: Doc;
   pageCount: number;
   /** 0-based, so "this page" reads the same as the page pane. */
   currentPage: number;
@@ -256,6 +259,11 @@ export function ExportPdfDialog({
   const boxH = (pageH + bleed * 2) / 72;
   const trimW = pageW / 72;
   const trimH = pageH / 72;
+
+  const preflight = useMemo(
+    () => preflightDoc(doc, { pages, bleed, cropMarks: cropMarks && marksAvailable }),
+    [doc, pages.join(","), bleed, cropMarks, marksAvailable],
+  );
 
   const run = () => {
     if (!pages.length) return;
@@ -333,6 +341,27 @@ export function ExportPdfDialog({
         ) : (
           <p className="report-hint">Crop marks need a bleed of {MIN_MARK_BLEED_MM} mm or more.</p>
         )}
+
+        <div className="dialog-divider" />
+        <div className="dialog-field">
+          <span>Preflight</span>
+          <p className="report-hint">
+            Checks the selected pages with these bleed and crop mark settings: {preflightSummary(preflight)}.
+          </p>
+          {preflight.length > 0 && (
+            <ul className="preflight-list">
+              {preflight.map((issue, index) => (
+                <li key={index} className={`preflight-item ${issue.severity}`}>
+                  <span className="dot" />
+                  <span>
+                    {issue.page != null && <strong>Page {issue.page}: </strong>}
+                    {issue.message}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </Dialog>
   );

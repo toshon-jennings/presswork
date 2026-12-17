@@ -12,9 +12,12 @@ import type {
   Page,
   SceneObject,
   ShadowStyle,
+  WrapSides,
+  WrapStyle,
   ShapeKind,
   StrokeStyle,
   TableCell,
+  TableCellBorders,
   TableObject,
   TextObject,
   TextStyle,
@@ -164,6 +167,7 @@ function normalizeObject(value: unknown): SceneObject | null {
     opacity: clamp(numberOr(value.opacity, 1), 0, 1, 1),
     locked: Boolean(value.locked),
     shadow: normalizeShadow(value.shadow),
+    wrap: normalizeWrap(value.wrap),
   };
 
   if (kind === "text") {
@@ -175,7 +179,12 @@ function normalizeObject(value: unknown): SceneObject | null {
       fill: normalizeFill(value.fill, NO_FILL),
       stroke: normalizeStroke(value.stroke, NO_STROKE),
       radius: clamp(numberOr(value.radius, 0), 0, 4000, 0),
+      wrapAround: value.wrapAround !== false,
     };
+    if (Array.isArray(value.wrapIds)) {
+      const ids = value.wrapIds.filter((id): id is string => typeof id === "string" && id.length <= 120).slice(0, 400);
+      object.wrapIds = [...new Set(ids)];
+    }
     return object;
   }
 
@@ -252,6 +261,19 @@ function normalizeStroke(value: unknown, fallback: StrokeStyle): StrokeStyle {
   };
 }
 
+function normalizeWrap(value: unknown): WrapStyle {
+  if (!isRecord(value)) return { mode: "none", sides: "both", top: 6, right: 6, bottom: 6, left: 6 };
+  const sides: WrapSides[] = ["both", "left", "right", "largest"];
+  return {
+    mode: value.mode === "square" || value.mode === "topBottom" ? value.mode : "none",
+    sides: sides.includes(value.sides as WrapSides) ? (value.sides as WrapSides) : "both",
+    top: clamp(numberOr(value.top, 6), 0, 1000, 6),
+    right: clamp(numberOr(value.right, 6), 0, 1000, 6),
+    bottom: clamp(numberOr(value.bottom, 6), 0, 1000, 6),
+    left: clamp(numberOr(value.left, 6), 0, 1000, 6),
+  };
+}
+
 function normalizeShadow(value: unknown): ShadowStyle {
   if (!isRecord(value)) return { ...DEFAULT_SHADOW };
   return {
@@ -307,14 +329,18 @@ function normalizeTable(table: TableObject): void {
   for (const cell of rawCells) {
     if (cells.length >= 20000) break;
     if (!isRecord(cell) || typeof cell.html !== "string") continue;
-    cells.push({
+    const next: TableCell = {
       row: clamp(numberOr(cell.row, 0), 0, 4096, 0),
       col: clamp(numberOr(cell.col, 0), 0, 512, 0),
       rowSpan: clamp(numberOr(cell.rowSpan, 1), 1, 4096, 1),
       colSpan: clamp(numberOr(cell.colSpan, 1), 1, 512, 1),
       html: sanitizeRichHtml(cell.html),
       style: normalizeTextStyle(cell.style),
-    });
+    };
+    if (typeof cell.fill === "string" && cell.fill) next.fill = safeColor(cell.fill, "");
+    const borders = normalizeCellBorders(cell.borders);
+    if (borders) next.borders = borders;
+    cells.push(next);
   }
   table.cells = cells.length
     ? cells
@@ -328,6 +354,21 @@ function normalizeTable(table: TableObject): void {
           style: { ...DEFAULT_TEXT_STYLE },
         },
       ];
+}
+
+function normalizeCellBorders(value: unknown): TableCellBorders | null {
+  if (!isRecord(value)) return null;
+  const out: TableCellBorders = {};
+  for (const edge of ["top", "right", "bottom", "left"] as const) {
+    const rule = value[edge];
+    if (!isRecord(rule)) continue;
+    const rawWidth = numberOr(rule.width, 0);
+    if (!Number.isFinite(rawWidth) || rawWidth <= 0) continue;
+    const color = safeColor(rule.color, "");
+    if (!color) continue;
+    out[edge] = { color, width: clamp(rawWidth, 0.25, 24, 1) };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function clamp(value: number, min: number, max: number, fallback: number): number {

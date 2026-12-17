@@ -1,7 +1,9 @@
 import { jsPDF } from "jspdf";
 import { parseRichText, type TextRun } from "../model/html";
+import { resolveDocFields } from "../format/fields";
 import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TableObject, TextObject } from "../model/types";
 import { cellObjects, placedCells } from "../format/tableLayout";
+import { exclusionsForText, type WrapExclusion } from "../format/textWrap";
 import { closestFamily } from "../model/fonts";
 import { localFonts } from "../format/localFonts";
 import { embedFonts, resolveFace, type EmbeddedFonts } from "./pdfFonts";
@@ -296,7 +298,7 @@ function drawTextBackground(doc: jsPDF, obj: TextObject): void {
   }
 }
 
-function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext2D, fonts: EmbeddedFonts): void {
+function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext2D, fonts: EmbeddedFonts, exclusions: WrapExclusion[] = []): void {
   try {
     doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: obj.opacity }));
   } catch {
@@ -306,7 +308,7 @@ function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext
   const padding = s.padding;
   const { columns, gap, colW, boxH } = objectTextMetrics(obj);
   // Shrink to fit first: the frame clips, so unreduced text loses its last lines.
-  const fitted = fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH);
+  const fitted = fitText(parseRichText(obj.html, s.align), obj, colW, columns, boxH, undefined, exclusions);
   const textObj = fitted.obj;
   const layout = fitted.layout;
 
@@ -432,6 +434,27 @@ function drawTableObject(doc: jsPDF, obj: TableObject, ctx: CanvasRenderingConte
     drawStroke(doc, obj.stroke);
     const radius = Math.max(0, Math.min(obj.radius, Math.min(obj.w, obj.h) / 2));
     doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, style);
+  }
+  for (const spot of placedCells(obj)) {
+    const cell = obj.cells[spot.index];
+    if (cell?.fill) {
+      const color = parseColor(cell.fill);
+      doc.setFillColor(color[0], color[1], color[2]);
+      doc.rect(spot.x, spot.y, spot.w, spot.h, "F");
+    }
+    const borders = cell?.borders;
+    if (borders) {
+      const line = (x1: number, y1: number, x2: number, y2: number, rule: { color: string; width: number }) => {
+        const color = parseColor(rule.color);
+        doc.setDrawColor(color[0], color[1], color[2]);
+        doc.setLineWidth(rule.width);
+        doc.line(x1, y1, x2, y2);
+      };
+      if (borders.top) line(spot.x, spot.y, spot.x + spot.w, spot.y, borders.top);
+      if (borders.right) line(spot.x + spot.w, spot.y, spot.x + spot.w, spot.y + spot.h, borders.right);
+      if (borders.bottom) line(spot.x, spot.y + spot.h, spot.x + spot.w, spot.y + spot.h, borders.bottom);
+      if (borders.left) line(spot.x, spot.y, spot.x, spot.y + spot.h, borders.left);
+    }
   }
   const cells = cellObjects(obj);
   for (const spot of placedCells(obj)) drawTextObject(doc, cells[spot.index], ctx, fonts);
@@ -692,7 +715,8 @@ function pagesToDraw(doc: Doc, requested?: number[]): number[] {
   return all.filter((page) => wanted.has(page));
 }
 
-export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promise<Blob> {
+export async function exportPdf(source: Doc, options: PdfExportOptions = {}): Promise<Blob> {
+  const doc = resolveDocFields(source);
   if (typeof document !== "undefined") {
     await document.fonts.ready.catch(() => undefined);
   }
@@ -735,7 +759,16 @@ export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promi
       if (obj.kind === "shape") drawShapeObject(pdf, obj);
       else if (obj.kind === "image") await drawImageObject(pdf, obj);
       else if (obj.kind === "table") drawTableObject(pdf, obj, ctx, fonts);
-      else if (obj.kind === "text") drawTextObject(pdf, obj, ctx, fonts);
+      else if (obj.kind === "text") {
+        const exclusions = exclusionsForText(page, source as TextObject).map((e) => ({
+          ...e,
+          x0: e.x0 + bleed,
+          y0: e.y0 + bleed,
+          x1: e.x1 + bleed,
+          y1: e.y1 + bleed,
+        }));
+        drawTextObject(pdf, obj, ctx, fonts, exclusions);
+      }
     }
     if (marks) drawCropMarks(pdf, bleed, doc.pageW, doc.pageH);
     options.onProgress?.(index + 1, total);
@@ -744,7 +777,8 @@ export async function exportPdf(doc: Doc, options: PdfExportOptions = {}): Promi
   return pdf.output("blob");
 }
 
-export function exportPdfNow(doc: Doc): Blob {
+export function exportPdfNow(source: Doc): Blob {
+  const doc = resolveDocFields(source);
   // Synchronous paths are still useful for tiny documents; images are skipped,
   // and there is no await here to fetch the font files, so this path keeps the
   // base-14 faces.
@@ -757,7 +791,7 @@ export function exportPdfNow(doc: Doc): Blob {
     for (const obj of page.objects) {
       if (obj.kind === "shape") drawShapeObject(pdf, obj);
       else if (obj.kind === "table" && ctx) drawTableObject(pdf, obj, ctx, fonts);
-      else if (obj.kind === "text" && ctx) drawTextObject(pdf, obj, ctx, fonts);
+      else if (obj.kind === "text" && ctx) drawTextObject(pdf, obj, ctx, fonts, exclusionsForText(page, obj));
     }
   });
   return pdf.output("blob");

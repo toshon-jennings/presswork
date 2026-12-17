@@ -10,6 +10,7 @@ import { encodePng } from "./png";
 import type { Raster } from "./raster";
 import { decodeTiff, looksLikeTiff } from "./tiff";
 import { drawEmf, looksLikeEmf } from "./emf";
+import { drawPict, looksLikePict } from "./pict";
 import { drawWmf, looksLikeWmf } from "./wmf";
 
 export interface DecodedPicture {
@@ -73,6 +74,16 @@ export function pictureSource(image: EscherImage, targetPixels = 512): DecodedPi
         };
       }
       return { url: null, note: "WMF picture not drawn: it has no window size this reader can use." };
+    }
+    if (looksLikePict(data)) {
+      const drawn = drawPict(data, targetPixels * 2);
+      if (drawn) {
+        return {
+          url: toUrl("image/png", encodePng(drawn.raster)),
+          note: drawn.notes.length ? `Drawn from its PICT records, but ${drawn.notes.join(" ")}` : null,
+        };
+      }
+      return { url: null, note: "PICT picture not drawn: it has no frame this reader can use." };
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

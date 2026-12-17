@@ -77,6 +77,115 @@ function serializeNode(node: Node, out: string[], depth: number): void {
 }
 
 /**
+ * Cleans HTML copied from Microsoft Word before it reaches the sanitizer.
+ * Word writes headings and bold as ordinary tags, but list items as paragraphs
+ * with `mso-list` styles and ignored bullet spans. Those become real lists so
+ * the editor's HTML model keeps them.
+ */
+export function cleanWordHtml(raw: string): string {
+  if (!/urn:schemas-microsoft-com:office:word|MsoNormal|MsoListParagraph|mso-list/i.test(raw)) {
+    return sanitizeRichHtml(raw);
+  }
+  if (typeof DOMParser === "undefined" || typeof Node === "undefined") return sanitizeRichHtml(raw);
+  const parsed = new DOMParser().parseFromString(raw, "text/html");
+  const body = parsed.body;
+  const isListParagraph = (el: Element) => {
+    const style = (el.getAttribute("style") ?? "").toLowerCase();
+    const cls = (el.getAttribute("class") ?? "").toLowerCase();
+    return style.includes("mso-list") || cls.includes("msolistparagraph");
+  };
+  const markerText = (el: Element) => {
+    const ignore = el.querySelector("[style*='mso-list:Ignore'], [style*='mso-list: ignore']");
+    const rawText = (ignore?.textContent ?? el.textContent ?? "").trim();
+    return rawText.split(/\s/)[0] ?? "";
+  };
+  const stripMarker = (el: Element) => {
+    const ignore = el.querySelector("[style*='mso-list:Ignore'], [style*='mso-list: ignore']");
+    if (ignore) {
+      ignore.remove();
+      return;
+    }
+    const first = el.firstChild;
+    if (first && first.nodeType === Node.TEXT_NODE) {
+      first.nodeValue = (first.nodeValue ?? "").replace(/^[\s\u00b7\u2022\u25cf\u25cb\u25aa\-\d.)]+/, "");
+    }
+  };
+  const inner = (el: Element) => {
+    let out = "";
+    for (const child of Array.from(el.childNodes)) out += nodeHtml(child);
+    return out;
+  };
+  const blockTags = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "UL", "OL", "BLOCKQUOTE"]);
+  const nodeHtml = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.nodeValue ?? "");
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const el = node as Element;
+    const tag = el.tagName.toUpperCase();
+    if (tag === "STYLE" || tag === "SCRIPT" || tag === "META" || tag === "LINK") return "";
+    if (!blockTags.has(tag)) return el.outerHTML;
+    if (/^H[1-6]$/.test(tag)) {
+      const clone = el.cloneNode(true) as HTMLElement;
+      const sizes: Record<string, string> = { H1: "24pt", H2: "20pt", H3: "16pt", H4: "14pt", H5: "12pt", H6: "11pt" };
+      clone.style.fontSize = sizes[tag];
+      clone.style.fontWeight = "bold";
+      clone.style.margin = "0";
+      return clone.outerHTML;
+    }
+    if (tag === "DIV" || tag === "BLOCKQUOTE") {
+      const hasBlock = Array.from(el.children).some((child) => blockTags.has(child.tagName.toUpperCase()));
+      if (hasBlock) return inners(el, tag);
+      if (tag === "BLOCKQUOTE") return `<blockquote>${inner(el)}</blockquote>`;
+      return `<p>${inner(el)}</p>`;
+    }
+    return el.outerHTML;
+  };
+  const inners = (container: Element, wrapTag?: string): string => {
+    let out = "";
+    let list: { ordered: boolean; items: string[] } | null = null;
+    const flush = () => {
+      if (!list) return;
+      out += `<${list.ordered ? "ol" : "ul"}>${list.items.map((item) => `<li>${item}</li>`).join("")}</${list.ordered ? "ol" : "ul"}>`;
+      list = null;
+    };
+    for (const node of Array.from(container.childNodes)) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as Element;
+        const tag = el.tagName.toUpperCase();
+        if ((tag === "P" || tag === "DIV") && isListParagraph(el)) {
+          const marker = markerText(el);
+          const ordered = /^\d+[.)]/.test(marker);
+          const clone = el.cloneNode(true) as Element;
+          stripMarker(clone);
+          if (!list || list.ordered !== ordered) {
+            flush();
+            list = { ordered, items: [] };
+          }
+          list.items.push(inner(clone));
+          continue;
+        }
+        flush();
+        if (tag === "DIV" || tag === "BLOCKQUOTE") {
+          const hasBlock = Array.from(el.children).some((child) => blockTags.has(child.tagName.toUpperCase()));
+          if (hasBlock) out += inners(el, tag);
+          else out += nodeHtml(el);
+        } else {
+          out += nodeHtml(node);
+        }
+      } else {
+        const text = node.nodeType === Node.TEXT_NODE ? (node.nodeValue ?? "").trim() : "";
+        if (text) {
+          flush();
+          out += escapeHtml(text);
+        }
+      }
+    }
+    flush();
+    return wrapTag === "blockquote" ? `<blockquote>${out}</blockquote>` : out;
+  };
+  return sanitizeRichHtml(inners(body));
+}
+
+/**
  * Keeps only the formatting the editor understands and drops active content,
  * event handlers, links, images and external references. Rich text comes from
  * .pub files, .presswork files, the clipboard and local storage, so every
@@ -281,7 +390,7 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
   const styleOf = (el: HTMLElement, parent: Ctx): Ctx => {
     const next: Ctx = { ...parent };
     const tag = el.tagName;
-    if (tag === "B" || tag === "STRONG") next.bold = true;
+    if (tag === "B" || tag === "STRONG" || /^H[1-6]$/.test(tag)) next.bold = true;
     if (tag === "I" || tag === "EM") next.italic = true;
     if (tag === "U") next.underline = true;
     const style = el.style;
@@ -303,7 +412,13 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
     return next;
   };
 
-  const walk = (node: Node, ctx: Ctx, align: Align, inBlock: boolean) => {
+  const walk = (
+    node: Node,
+    ctx: Ctx,
+    align: Align,
+    inBlock: boolean,
+    list?: { ordered: boolean; index: number },
+  ) => {
     if (node.nodeType === Node.TEXT_NODE) {
       addRun({
         text: node.nodeValue ?? "",
@@ -335,8 +450,35 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
     }
     const childCtx = styleOf(el, ctx);
     const childAlign = el.style.textAlign ? (parseAlign(el.style.textAlign) ?? align) : align;
+    if (tag === "UL" || tag === "OL") {
+      let index = 0;
+      for (const child of Array.from(el.children)) {
+        const childTag = (child as HTMLElement).tagName;
+        if (childTag === "LI") {
+          index += 1;
+          walk(child, childCtx, childAlign, true, { ordered: tag === "OL", index });
+        } else {
+          walk(child, childCtx, childAlign, inBlock);
+        }
+      }
+      return;
+    }
     if (BLOCK_TAGS.has(tag)) {
       startParagraph(el, childAlign);
+      if (tag === "LI" && list) {
+        addRun({
+          text: list.ordered ? `${list.index}. ` : "• ",
+          bold: childCtx.bold,
+          italic: childCtx.italic,
+          underline: childCtx.underline,
+          color: childCtx.color,
+          family: childCtx.family,
+          size: childCtx.size,
+          letterSpacing: childCtx.letterSpacing,
+        });
+        current.leftIndent = Math.max(current.leftIndent, 18);
+        current.firstLineIndent = -14;
+      }
       for (const child of Array.from(el.childNodes)) walk(child, childCtx, childAlign, true);
       if (current.runs.length) paragraphs.push(current);
       current = emptyParagraph(baseAlign);

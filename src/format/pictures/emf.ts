@@ -5,6 +5,7 @@
  */
 
 import {
+  decodeDib,
   deviceSize,
   MetafilePainter,
   SUPERSAMPLE,
@@ -28,6 +29,7 @@ const RECORD = {
   SETMAPMODE: 17,
   SETBKMODE: 18,
   SETPOLYFILLMODE: 19,
+  SETTEXTCOLOR: 24,
   SETBKCOLOR: 25,
   MOVETOEX: 27,
   SAVEDC: 33,
@@ -185,16 +187,105 @@ export function drawEmf(bytes: Uint8Array, longest = 1280): DrawnPicture | null 
       case RECORD.ROUNDRECT:
         painter.roundRectangle(i32(8), i32(12), i32(16), i32(20), i32(24), i32(28));
         break;
-      case RECORD.EXTCREATEFONTINDIRECTW:
-      case RECORD.EXTTEXTOUTA:
-      case RECORD.EXTTEXTOUTW:
-        painter.text();
+      case RECORD.SETTEXTCOLOR:
+        painter.setTextColor(u32(8));
         break;
+      case RECORD.EXTCREATEFONTINDIRECTW:
+        // Handle at 8, then LOGFONTW.lfHeight at 12.
+        painter.createFont(i32(12), u32(8));
+        break;
+      case RECORD.EXTTEXTOUTA:
+      case RECORD.EXTTEXTOUTW: {
+        // EMRTEXT: reference point at 36, character count at 44, string offset
+        // at 48; the string is UTF-16 for the W record and bytes for the A one.
+        const x = i32(36);
+        const y = i32(40);
+        const count = Math.min(10000, u32(44));
+        const offString = u32(48);
+        if (offString && count) {
+          if (type === RECORD.EXTTEXTOUTW) {
+            let text = "";
+            for (let i = 0; i < count; i++) {
+              const p = at + offString + i * 2;
+              if (p + 2 > at + length) break;
+              const code = view.getUint16(p, true);
+              if (code === 0) break;
+              text += String.fromCharCode(code);
+            }
+            painter.text(x, y, text);
+          } else {
+            let text = "";
+            for (let i = 0; i < count; i++) {
+              const p = at + offString + i;
+              if (p >= at + length) break;
+              const code = view.getUint8(p);
+              if (code === 0) break;
+              text += String.fromCharCode(code);
+            }
+            painter.text(x, y, text);
+          }
+        }
+        break;
+      }
       case RECORD.BITBLT:
       case RECORD.STRETCHBLT:
-      case RECORD.STRETCHDIBITS:
-        painter.note("a bitmap inside the picture was not drawn.");
+      case RECORD.STRETCHDIBITS: {
+        const xDest = i32(24);
+        const yDest = i32(28);
+        let destW = 0;
+        let destH = 0;
+        let offBmi = 0;
+        let offBits = 0;
+        let srcX = 0;
+        let srcY = 0;
+        let srcW = 0;
+        let srcH = 0;
+        if (type === RECORD.STRETCHDIBITS) {
+          srcX = i32(32);
+          srcY = i32(36);
+          srcW = i32(40);
+          srcH = i32(44);
+          offBmi = u32(48);
+          offBits = u32(56);
+          destW = Math.abs(srcW);
+          destH = Math.abs(srcH);
+        } else {
+          destW = i32(32);
+          destH = i32(36);
+          srcX = i32(44);
+          srcY = i32(48);
+          offBmi = u32(52);
+          offBits = u32(60);
+          srcW = Math.abs(destW);
+          srcH = Math.abs(destH);
+        }
+        if (!offBmi || !offBits) {
+          painter.note("a bitmap reference without inline pixels was not drawn.");
+          break;
+        }
+        const image = decodeDib(view, at + offBmi, at + length);
+        if (!image) {
+          painter.note("a bitmap inside the picture had a DIB header this reader could not decode.");
+          break;
+        }
+        // Use the DIB header's own size when the record omits a destination box.
+        const dw = Math.abs(destW) || image.width;
+        const dh = Math.abs(destH) || image.height;
+        const sw = Math.abs(srcW) || image.width;
+        const sh = Math.abs(srcH) || image.height;
+        painter.drawDib(
+          image,
+          xDest,
+          yDest,
+          xDest + dw,
+          yDest + dh,
+          Math.max(0, srcX),
+          Math.max(0, srcY),
+          Math.min(image.width, sw),
+          Math.min(image.height, sh),
+        );
         break;
+      }
       default:
         break;
     }

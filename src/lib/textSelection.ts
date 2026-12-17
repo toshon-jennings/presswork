@@ -1,6 +1,6 @@
 import type { Align } from "../model/types";
 
-const EDITOR_SELECTOR = ".text-obj.is-editing [contenteditable='true']";
+const EDITOR_SELECTOR = ".obj.is-editing [contenteditable='true']";
 
 let savedRange: Range | null = null;
 

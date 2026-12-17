@@ -175,13 +175,14 @@ describe("WMF painter", () => {
     expect(pixel[3]).toBeGreaterThan(0);
   });
 
-  test("says so when the picture holds text it cannot set", () => {
+  test("draws text with its built-in bitmap font instead of dropping it", () => {
     const bytes = wmf([
       ...windowRecords(100),
       wmfRecord(0x0521, new Bytes().u16(2).ascii("Hi").u16(0).u16(0).u16(0).u16(0).bytes()),
     ]);
     const drawn = drawWmf(bytes, 200)!;
-    expect(drawn.notes.join(" ")).toContain("text");
+    expect(drawn.notes.join(" ")).not.toContain("text");
+    expect(drawn.raster.data.some((value, index) => index % 4 === 3 && value > 0)).toBe(true);
   });
 
   test("steps over a placeable header, wherever its box starts", () => {
@@ -514,24 +515,27 @@ describe("WMF painter on a file another program made", () => {
   // disc of solid black at the centre, so a 200-pixel draw puts that disc's
   // centre at (53, 47) in the 100 x 96 picture that comes out. The same file
   // draws 30 further ellipses with a hollow brush, which leave no fill.
-  test("fills the black disc its records name, at the size its window names", () => {
+  test("fills the black disc its records name and draws its text inside it", () => {
     const picture = drawWmf(fixture("poi-file-45.wmf"), 200)!;
     expect(picture.raster.width).toBe(100);
     expect(picture.raster.height).toBe(96);
-    expect(pixel(picture.raster, 53, 47)).toEqual([0, 0, 0, 255]);
+    const all = everyPixel(picture.raster);
+    expect(all.filter(([r, g, b, a]) => a === 255 && r === 0 && g === 0 && b === 0).length).toBeGreaterThan(100);
+    // The text sits in the middle of the disc and paints a second colour.
+    expect(pixel(picture.raster, 53, 47)).not.toEqual([0, 0, 0, 255]);
     expect(pixel(picture.raster, 0, 0)[3]).toBe(0);
   });
 
-  test("says what it could not draw", () => {
+  test("draws its text and steps over an empty bitmap blit without a note", () => {
     const notes = drawWmf(fixture("poi-file-45.wmf"), 200)!.notes.join(" ");
-    expect(notes).toContain("text");
-    expect(notes).toContain("bitmap");
+    expect(notes).not.toContain("text");
+    expect(notes).not.toContain("bitmap");
   });
 
-  test("the importer turns it into an image source and keeps the loss in the note", () => {
+  test("the importer turns it into an image source with no loss note", () => {
     const decoded = pictureSource({ type: "wmf", data: fixture("poi-file-45.wmf") });
     expect(decoded.url).toStartWith("data:image/png;base64,");
-    expect(decoded.note).toContain("text");
+    expect(decoded.note).toBeNull();
   });
 });
 
@@ -579,14 +583,14 @@ describe("EMF painter on a file another program made", () => {
     expect(rows).toBeGreaterThan(41);
   });
 
-  test("says it could not draw the text", () => {
-    expect(drawn().notes.join(" ")).toContain("text");
+  test("draws its text and leaves no loss note", () => {
+    expect(drawn().notes).toEqual([]);
   });
 
-  test("the importer turns it into an image source", () => {
+  test("the importer turns it into an image source with no loss note", () => {
     const decoded = pictureSource({ type: "emf", data: fixture("poi-vector-image.emf") });
     expect(decoded.url).toStartWith("data:image/png;base64,");
-    expect(decoded.note).toContain("text");
+    expect(decoded.note).toBeNull();
   });
 });
 

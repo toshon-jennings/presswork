@@ -65,8 +65,8 @@ export interface QuillResult {
   defaultCharStyles: CharStyle[];
   defaultParaStyles: ParaStyle[];
   /**
-   * Table cell ends, keyed by the story's block index. Each list holds byte
-   * offsets into the TEXT chunk, one per cell, with the last one at the story
+   * Table cell ends, keyed by the story's block index. Each list holds
+   * character offsets into the story text, one per cell, with the last one at the story
    * end. Publisher 2002+ files use this instead of 0x0F separators.
    */
   tableCells: Map<number, number[]>;
@@ -492,7 +492,9 @@ function parseTableCellEnds(r: BinReader, chunk: ChunkRef): number[] {
   for (let i = 0; i < count; i++) {
     if (r.tell() + 4 > limit) break;
     let end = r.u32();
-    if (i !== count - 1) end += 2;
+    // Non-final entries point at the cell's closing character, so one more
+    // character makes the endpoint exclusive.
+    if (i !== count - 1) end += 1;
     ends.push(end);
   }
   return ends;

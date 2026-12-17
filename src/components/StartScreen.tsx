@@ -10,6 +10,7 @@ interface StartScreenProps {
   onTemplate: (doc: Doc) => void;
   onBlank: () => void;
   onFiles: (files: FileList | File[]) => void;
+  onSample: () => Promise<void>;
   recents: RecentProject[];
   hasDraft: boolean;
   onRecent: (entry: RecentProject) => void;
@@ -26,13 +27,14 @@ function formatSavedAt(timestamp: number): string {
   );
 }
 
-export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, onRecent }: StartScreenProps) {
+export function StartScreen({ onTemplate, onBlank, onFiles, onSample, recents, hasDraft, onRecent }: StartScreenProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const recentRef = useRef<HTMLElement>(null);
   const autoSelected = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [section, setSection] = useState<Section>("new");
   const [info, setInfo] = useState<InfoKind | null>(null);
+  const [sampleBusy, setSampleBusy] = useState(false);
 
   useEffect(() => {
     if (autoSelected.current) return;
@@ -139,6 +141,25 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
                 <button type="button" className="primary-button" onClick={openPicker}>
                   <Icon name="pub" size={18} /> Choose a file
                 </button>
+              </div>
+              <div className="sample-row">
+                <button
+                  type="button"
+                  className="ghost-button"
+                  disabled={sampleBusy}
+                  onClick={async () => {
+                    if (sampleBusy) return;
+                    setSampleBusy(true);
+                    try {
+                      await onSample();
+                    } finally {
+                      setSampleBusy(false);
+                    }
+                  }}
+                >
+                  <Icon name="pub" size={16} /> {sampleBusy ? "Loading sample…" : "Try a sample .pub"}
+                </button>
+                <span className="sample-note">A licensed one-page Publisher file with text, a table, a picture and shapes.</span>
               </div>
               <div
                 className={`drop-card ${dragging ? "active" : ""}`}

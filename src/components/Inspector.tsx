@@ -263,6 +263,59 @@ export function Inspector({
             </Section>
           )}
 
+          <Section title="Text wrap" defaultOpen={first.wrap.mode !== "none"}>
+            <SelectField
+              label="Flow around"
+              value={first.wrap.mode}
+              options={[
+                { value: "none", label: "None" },
+                { value: "square", label: "Square" },
+                { value: "topBottom", label: "Top and bottom" },
+              ]}
+              onChange={(v) =>
+                update((o) => {
+                  o.wrap.mode = v as SceneObject["wrap"]["mode"];
+                })
+              }
+            />
+            {first.wrap.mode === "square" && (
+              <SelectField
+                label="Sides"
+                value={first.wrap.sides}
+                options={[
+                  { value: "both", label: "Both sides" },
+                  { value: "left", label: "Left side" },
+                  { value: "right", label: "Right side" },
+                  { value: "largest", label: "Larger side" },
+                ]}
+                onChange={(v) =>
+                  update((o) => {
+                    o.wrap.sides = v as SceneObject["wrap"]["sides"];
+                  })
+                }
+              />
+            )}
+            {first.wrap.mode !== "none" && (
+              <div className="grid-2">
+                <NumberInput label="Top" value={first.wrap.top} min={0} max={500} suffix="pt" onCommit={(v) => update((o) => (o.wrap.top = Math.max(0, v)))} />
+                <NumberInput label="Bottom" value={first.wrap.bottom} min={0} max={500} suffix="pt" onCommit={(v) => update((o) => (o.wrap.bottom = Math.max(0, v)))} />
+                <NumberInput label="Left" value={first.wrap.left} min={0} max={500} suffix="pt" onCommit={(v) => update((o) => (o.wrap.left = Math.max(0, v)))} />
+                <NumberInput label="Right" value={first.wrap.right} min={0} max={500} suffix="pt" onCommit={(v) => update((o) => (o.wrap.right = Math.max(0, v)))} />
+              </div>
+            )}
+            {firstText && allText && (
+              <Toggle
+                label="Wrap text around objects"
+                checked={firstText.wrapAround !== false}
+                onChange={(v) =>
+                  update((o) => {
+                    if (o.kind === "text") o.wrapAround = v;
+                  })
+                }
+              />
+            )}
+          </Section>
+
           {paintObj && (
             <Section title="Fill" defaultOpen={Boolean(allShapes)}>
               <SelectField

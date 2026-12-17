@@ -1,6 +1,7 @@
 import { fontStack, type Align, type TextObject } from "../model/types";
 import type { TextParagraph, TextRun } from "../model/html";
-import { wrapRuns, type PlacedLine } from "./textLayout";
+import { wrapRuns, type PlacedLine, type PlacedRun } from "./textLayout";
+import { freeIntervalsForBand, nextFreeBand, type WrapExclusion } from "./textWrap";
 
 let cachedCtx: CanvasRenderingContext2D | null | undefined;
 
@@ -223,6 +224,314 @@ export function layoutText(
   };
 }
 
+interface WrapToken {
+  text: string;
+  run: TextRun;
+  kind: "word" | "space" | "hard";
+  width: number;
+}
+
+function wrapTokensFor(
+  paragraph: TextParagraph,
+  measure: (text: string, run: TextRun) => number,
+): WrapToken[] {
+  const tokens: WrapToken[] = [];
+  for (const run of paragraph.runs) {
+    const parts = run.text.split("\n");
+    parts.forEach((part, index) => {
+      if (index > 0) tokens.push({ text: "\n", run, kind: "hard", width: 0 });
+      if (!part) return;
+      const pieces = part.match(/\s+|[^\s]+/g) ?? [];
+      for (const piece of pieces) {
+        const kind = /^\s+$/.test(piece) ? ("space" as const) : ("word" as const);
+        tokens.push({ text: piece, run, kind, width: measure(piece, run) });
+      }
+    });
+  }
+  return tokens;
+}
+
+/**
+ * Layout for a frame whose text flows around objects. It wraps one line at a
+ * time into the free intervals at that line's height. Columns fill top to
+ * bottom in order, the way Publisher lays them out. Without exclusions the
+ * older layoutText path is used, so existing documents keep their layout.
+ */
+function layoutWrappedText(
+  paragraphs: TextParagraph[],
+  obj: TextObject,
+  colW: number,
+  columns: number,
+  boxH: number,
+  exclusions: WrapExclusion[],
+): TextLayout {
+  const ctx = metricsContext();
+  const measure = (text: string, run: TextRun) =>
+    ctx ? measureRun(ctx, text, run, obj) : text.length * (run.size ?? obj.style.fontSize) * 0.5;
+  const lines: LaidLine[] = [];
+  const colForLine: number[] = [];
+  const columnHeights: number[] = new Array(Math.max(1, columns)).fill(0);
+  const gap = obj.style.columnGap || 0;
+  const count = Math.max(1, columns);
+  let col = 0;
+  let colY = 0;
+  let pendingSpace = 0;
+  let guard = 0;
+
+  const boxTop = obj.y + obj.style.padding;
+  const colLeft = (column: number) => obj.x + obj.style.padding + column * (colW + gap);
+  const safety = wrapSafety(colW);
+
+  for (const para of paragraphs) {
+    const factor = para.lineHeight ?? obj.style.lineHeight ?? 1.35;
+    const tokens = wrapTokensFor(para, measure);
+    const paraMaxSize = tokens.length
+      ? Math.max(obj.style.fontSize, ...tokens.map((t) => t.run.size ?? obj.style.fontSize))
+      : obj.style.fontSize;
+    const estimatedHeight = para.lineHeightPt && para.lineHeightPt > 0 ? para.lineHeightPt : paraMaxSize * factor;
+    const left = Math.max(0, para.leftIndent);
+    const right = Math.max(0, para.rightIndent);
+    let firstLine = true;
+    let index = 0;
+    let emptyPlaced = false;
+
+    for (;;) {
+      if (guard++ > 20000) break;
+      if (firstLine && !tokens.length && emptyPlaced) break;
+      // Start the next column when this line would pass the full column height.
+      const baseBefore = firstLine ? Math.max(0, para.spaceBefore) : 0;
+      if (
+        count > 1 &&
+        col < count - 1 &&
+        colY > 0 &&
+        colY + pendingSpace + baseBefore + estimatedHeight > boxH + 0.5
+      ) {
+        col += 1;
+        colY = 0;
+        pendingSpace = 0;
+      }
+      const spaceBefore = baseBefore + pendingSpace;
+      const colX = colLeft(col);
+      const firstIndent = firstLine ? para.firstLineIndent : 0;
+      const boundL = colX + left + firstIndent;
+      const boundR = colX + colW - right;
+      const yTop = boxTop + colY + spaceBefore;
+      const intervals = boundR > boundL + 0.5
+        ? freeIntervalsForBand(boundL, boundR, yTop, yTop + estimatedHeight, exclusions)
+        : [];
+      if (!intervals.length) {
+        // No room on this line: skip down to the bottom of the obstacle.
+        const nextY = nextFreeBand(boundL, boundR, yTop, yTop + estimatedHeight, exclusions);
+        if (nextY != null && nextY > yTop + 0.1) {
+          pendingSpace += nextY - yTop;
+          continue;
+        }
+        if (count > 1 && col < count - 1) {
+          col += 1;
+          colY = 0;
+          pendingSpace = 0;
+          continue;
+        }
+        // A tiny frame with an obstacle: fall back to the full bound so text
+        // still draws, and the fit check will report it if it clips.
+        if (!tokens.length && !emptyPlaced) {
+          emptyPlaced = true;
+        } else if (index >= tokens.length) {
+          break;
+        }
+        intervals.push({ x0: boundL, x1: boundR });
+      }
+
+      let intervalIndex = 0;
+      let lineStart = intervals[0].x0;
+      let cursor = lineStart;
+      let lineLimit = intervals[0].x1 - safety;
+      const placed: PlacedRun[] = [];
+      const dummyRun: TextRun = para.runs[0] ?? {
+        text: "",
+        bold: false,
+        italic: false,
+        underline: false,
+        color: null,
+        family: null,
+        size: obj.style.fontSize,
+        letterSpacing: null,
+      };
+      let hard = false;
+      let consumedAny = false;
+
+      const moveToNextInterval = (): boolean => {
+        if (intervalIndex + 1 >= intervals.length) return false;
+        const next = intervals[intervalIndex + 1];
+        const currentEnd = lineStart + placed.reduce((sum, p) => sum + p.width, 0);
+        const gapWidth = Math.max(0, next.x0 - currentEnd);
+        if (gapWidth > 0.01) {
+          placed.push({ text: "", run: dummyRun, width: gapWidth, gap: true });
+        }
+        intervalIndex += 1;
+        cursor = next.x0;
+        lineLimit = next.x1 - safety;
+        return true;
+      };
+
+      const currentLineWidth = () => placed.reduce((sum, p) => sum + p.width, 0);
+
+      if (!tokens.length && !emptyPlaced) {
+        emptyPlaced = true;
+        hard = true;
+      }
+
+      while (index < tokens.length) {
+        const token = tokens[index];
+        if (token.kind === "hard") {
+          index += 1;
+          consumedAny = true;
+          hard = true;
+          break;
+        }
+        if (token.kind === "space") {
+          if (!placed.length) {
+            index += 1;
+            continue;
+          }
+          if (cursor + token.width <= lineLimit) {
+            placed.push({ text: " ", run: token.run, width: token.width });
+            cursor += token.width;
+            index += 1;
+            consumedAny = true;
+            continue;
+          }
+          if (moveToNextInterval() && cursor + token.width <= lineLimit) {
+            placed.push({ text: " ", run: token.run, width: token.width });
+            cursor += token.width;
+            index += 1;
+            consumedAny = true;
+            continue;
+          }
+          // A space at the wrap point sits at the end of the line and is dropped.
+          index += 1;
+          break;
+        }
+
+        // Word token.
+        if (cursor + token.width > lineLimit) {
+          if (placed.length > 0) {
+            if (moveToNextInterval() && cursor + token.width <= lineLimit) {
+              placed.push({ text: token.text, run: token.run, width: token.width });
+              cursor += token.width;
+              index += 1;
+              consumedAny = true;
+              continue;
+            }
+            break;
+          }
+          // Empty line: advance to an interval that can hold the whole word.
+          let found = false;
+          while (intervalIndex + 1 < intervals.length) {
+            intervalIndex += 1;
+            cursor = intervals[intervalIndex].x0;
+            lineStart = cursor;
+            lineLimit = intervals[intervalIndex].x1 - safety;
+            if (cursor + token.width <= lineLimit) {
+              found = true;
+              break;
+            }
+          }
+          if (found) continue;
+          if (token.text.length > 1) {
+            // Break an over-long word at the largest prefix that fits.
+            let prefix = "";
+            for (const ch of token.text) {
+              if (cursor + measure(prefix + ch, token.run) > lineLimit && prefix) break;
+              prefix += ch;
+            }
+            if (!prefix) prefix = token.text[0];
+            const rest = token.text.slice(prefix.length);
+            const prefixWidth = measure(prefix, token.run);
+            tokens.splice(
+              index,
+              1,
+              { text: prefix, run: token.run, kind: "word", width: prefixWidth },
+              ...(rest ? [{ text: rest, run: token.run, kind: "word" as const, width: measure(rest, token.run) }] : []),
+            );
+            continue;
+          }
+          // A single glyph wider than the interval draws past it.
+        }
+        placed.push({ text: token.text, run: token.run, width: token.width });
+        cursor += token.width;
+        index += 1;
+        consumedAny = true;
+      }
+
+      // Drop trailing spaces at a soft wrap.
+      while (placed.length && placed[placed.length - 1].text === " ") {
+        placed.pop();
+      }
+      const lineWidth = currentLineWidth();
+      const lastInPara = index >= tokens.length;
+      const realRuns = placed.filter((p) => !p.gap);
+      const size = realRuns.length
+        ? Math.max(obj.style.fontSize, ...realRuns.map((r) => r.run.size ?? obj.style.fontSize))
+        : obj.style.fontSize;
+      let ascent = size * 0.8;
+      let descent = size * 0.2;
+      if (ctx) {
+        const main = realRuns.length
+          ? realRuns.reduce((best, current) =>
+              (runSize(current.run, obj) > runSize(best.run, obj) ? current : best),
+            )
+          : null;
+        ctx.font = main ? runFont(main.run, size, obj) : baseFont(obj, size);
+        const metrics = ctx.measureText("Hxg");
+        ascent = metrics.fontBoundingBoxAscent || ascent;
+        descent = metrics.fontBoundingBoxDescent || descent;
+      }
+      const lineHeight = para.lineHeightPt && para.lineHeightPt > 0 ? para.lineHeightPt : size * factor;
+      const entry: LaidLine = {
+        line: {
+          runs: placed,
+          width: lineWidth,
+          hard,
+        },
+        align: para.align,
+        size,
+        lineHeight,
+        ascent,
+        descent,
+        spaceBefore,
+        spaceAfter: lastInPara ? Math.max(0, para.spaceAfter) : 0,
+        xOffset: lineStart - colX,
+        width: Math.max(1, intervals[intervalIndex].x1 - intervals[intervalIndex].x0),
+        lastInPara,
+        justify: para.align === "justify" && !lastInPara && !hard,
+        spaces: countSpaces({ runs: placed, width: lineWidth, hard }),
+      };
+      lines.push(entry);
+      colForLine.push(col);
+      pendingSpace = 0;
+      const advance = entry.spaceBefore + entry.lineHeight + entry.spaceAfter;
+      colY += advance;
+      columnHeights[col] += advance;
+      firstLine = false;
+
+      if (lastInPara) break;
+      if (!consumedAny && placed.length === 0) break;
+    }
+  }
+
+  return {
+    lines,
+    heights: lines.map((entry) => entry.spaceBefore + entry.lineHeight + entry.spaceAfter),
+    columns: count,
+    colW,
+    colForLine,
+    columnHeights,
+    maxColumnHeight: Math.max(0, ...columnHeights),
+    totalHeight: columnHeights.reduce((a, b) => a + b, 0),
+  };
+}
+
 export function lineBaseline(entry: LaidLine): number {
   return entry.spaceBefore + (entry.lineHeight - (entry.ascent + entry.descent)) / 2 + entry.ascent;
 }
@@ -328,10 +637,13 @@ export function fitText(
   columns: number,
   boxH: number,
   minScale = MIN_FIT_SCALE,
+  exclusions: WrapExclusion[] = [],
 ): FittedText {
   const at = (scale: number): FittedText => {
     const scaled = scaledText(paragraphs, obj, scale);
-    const layout = layoutText(scaled.paragraphs, scaled.obj, colW, columns);
+    const layout = exclusions.length
+      ? layoutWrappedText(scaled.paragraphs, scaled.obj, colW, columns, boxH, exclusions)
+      : layoutText(scaled.paragraphs, scaled.obj, colW, columns);
     // No height tolerance: a fitted frame holds every line box and its
     // descender. The width allows the same 1 pt of rounding as the fit check,
     // so a line that ends on the edge still counts as inside.

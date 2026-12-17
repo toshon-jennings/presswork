@@ -24,15 +24,17 @@ import {
   tableObject,
   textObject,
 } from "../../model/doc";
-import type { Doc, StrokeStyle, TableCell, TableObject, TextObject } from "../../model/types";
+import type { Doc, StrokeStyle, TableCell, TableObject, TextObject, WrapSides, WrapStyle } from "../../model/types";
 import { escapeHtml, parseRichText } from "../../model/html";
 import { fitText, metricsContext, objectTextMetrics, setCanvasLetterSpacing } from "../textRender";
+import { exclusionsForText } from "../textWrap";
 import { cellObjects } from "../tableLayout";
 import {
   DEFAULT_SHADOW,
   DEFAULT_TEXT_STYLE,
   NO_FILL,
   NO_STROKE,
+  NO_WRAP,
   fontStack,
   type Align,
   type FillStyle,
@@ -66,6 +68,7 @@ import {
   type EscherImage,
   type EscherResult,
   type EscherShape,
+  type EscherTableArtwork,
 } from "./escher";
 
 const EMU_PER_POINT = 12700;
@@ -92,6 +95,10 @@ export interface PubIssue {
   /** Human-readable frame position, or "" for a document-wide note. */
   where: string;
   detail: string;
+  /** Object this note belongs to, when the importer knows it. */
+  objectId?: string;
+  /** Short category for an on-page import badge. */
+  tag?: string;
 }
 
 export interface PubPageReport {
@@ -184,7 +191,9 @@ export function parsePubModel(bytes: Uint8Array): PubModel {
 
   const contents = parseContents(contentsBytes);
   const quill = quillBytes ? parseQuill(quillBytes) : emptyQuill();
-  const escher = escherBytes ? parseEscherStm(escherBytes) : { shapes: new Map(), topLevel: [], delayIndices: [] };
+  const escher = escherBytes
+    ? parseEscherStm(escherBytes)
+    : { shapes: new Map(), topLevel: [], delayIndices: [], tableArtwork: [] };
   const images = delayBytes ? parseEscherDelayStm(delayBytes) : [];
 
   return { contents, quill, escher, images, warnings: cfb.warnings, version };
@@ -236,6 +245,12 @@ export function buildDocument(
   });
 
   const palette = contents.paletteColors;
+  const artworkByTable = new Map<number, EscherTableArtwork[]>();
+  for (const item of escher.tableArtwork ?? []) {
+    const list = artworkByTable.get(item.tableId) ?? [];
+    list.push(item);
+    artworkByTable.set(item.tableId, list);
+  }
   const order = new Map<number, number>();
   const childrenOf = new Map<number, EscherElement[]>();
   // A damaged file can point a group back at itself. Walk each group once and
@@ -366,6 +381,13 @@ export function buildDocument(
 
     /** Objects a damaged or unusual record stopped us converting. */
     const skipped: Array<{ where: string; detail: string }> = [];
+    /** Shape sequence number to the id of the object it became on this page. */
+    const seqToObjectId = new Map<number, string>();
+    /** Wrap references from a text frame, resolved once the page is complete. */
+    const pendingWrapRefs = new Map<string, { seqs: number[]; where: string }>();
+    const remember = (seq: number, obj: SceneObject) => {
+      seqToObjectId.set(seq, obj.id);
+    };
 
     // One bad record must cost one object, not the whole page.
     const convertObject = (seq: number) => {
@@ -449,14 +471,27 @@ export function buildDocument(
             fill,
             line,
             shadow,
+            tableArtwork: artworkByTable.get(seq) ?? [],
+            onArtworkIssue: (count, tableId) =>
+              issues.push({
+                page: pageNo,
+                where,
+                objectId: tableId,
+                tag: "table-rules-missing",
+                detail: `Table rebuilt; ${count} cell fill or rule record(s) used a pattern this importer does not support and were skipped.`,
+              }),
           });
           if (table) {
+            table.wrap = wrapFor(shapeInfo, esc);
             page.objects.push(table);
+            remember(seq, table);
             countTable(true);
             issues.push({
               page: pageNo,
               where,
-              detail: `Table rebuilt as a ${table.rows.length} × ${table.columns.length} editable grid with its stored column widths, row heights, and cell text. Each cell's fill and rules are separate shape records, so those were not recovered.`,
+              objectId: table.id,
+              tag: "table-rebuilt",
+              detail: `Table rebuilt as a ${table.rows.length} × ${table.columns.length} editable grid with its stored column widths, row heights, cell text, fills, and rules.`,
             });
             return;
           }
@@ -480,47 +515,61 @@ export function buildDocument(
             palette,
             fonts,
           });
-          const note = options.measureText === false ? null : fitIssue(text, pageNo);
+          text.wrap = wrapFor(shapeInfo, esc);
+          // Publisher stores the exact obstacle list on the text frame.
+          // Without references the frame does not flow around other shapes.
+          text.wrapAround = Boolean(shapeInfo?.wrapRefs?.length);
+          if (shapeInfo?.wrapRefs?.length) {
+            pendingWrapRefs.set(text.id, { seqs: [...shapeInfo.wrapRefs], where });
+          }
           page.objects.push(text);
+          remember(seq, text);
           textBoxes += 1;
           pageReport.textFrames += 1;
           countTable();
-          if (note) issues.push(note);
           return;
         }
 
         if (esc?.imgIndex != null) {
           if (imageSource) {
-            page.objects.push(
-              imageObject({
-                src: imageSource,
-                x,
-                y,
-                w,
-                h,
-                rotation,
-                opacity: 1,
-                name: "Publisher picture",
-                fit: "cover",
-                shadow,
-                stroke: line,
-              }),
-            );
+            const picture = imageObject({
+              src: imageSource,
+              x,
+              y,
+              w,
+              h,
+              rotation,
+              opacity: 1,
+              name: "Publisher picture",
+              fit: "cover",
+              shadow,
+              stroke: line,
+            });
+            picture.wrap = wrapFor(shapeInfo, esc);
+            page.objects.push(picture);
+            remember(seq, picture);
             imageCount += 1;
             pageReport.pictures += 1;
             countTable();
-            if (decoded?.note) issues.push({ page: pageNo, where, detail: decoded.note });
+            if (decoded?.note) {
+              issues.push({ page: pageNo, where, objectId: picture.id, tag: "picture-note", detail: decoded.note });
+            }
             return;
           }
 
           const type = (image?.type ?? "unknown").toUpperCase();
-          page.objects.push(picturePlaceholder({ type, x, y, w, h, rotation }));
+          const placeholder = picturePlaceholder({ type, x, y, w, h, rotation });
+          placeholder.wrap = wrapFor(shapeInfo, esc);
+          page.objects.push(placeholder);
+          remember(seq, placeholder);
           placeholderCount += 1;
           pageReport.placeholders += 1;
           countTable();
           issues.push({
             page: pageNo,
             where,
+            objectId: placeholder.id,
+            tag: "picture-skipped",
             detail: decoded?.note
               ? `${decoded.note} A labelled placeholder was put in its frame.`
               : `${type} picture not drawn (browsers cannot render this format); a labelled placeholder was put in its frame.`,
@@ -529,21 +578,22 @@ export function buildDocument(
         }
 
         if (fill || line.enabled) {
-          page.objects.push(
-            shapeObject({
-              shape: shapeKind(esc?.shapeType ?? 1, w, h),
-              x,
-              y,
-              w,
-              h,
-              rotation,
-              name: "Publisher shape",
-              fill: fill ?? { ...NO_FILL },
-              stroke: line,
-              shadow,
-              radius: Math.min(w, h) * 0.12,
-            }),
-          );
+          const shape = shapeObject({
+            shape: shapeKind(esc?.shapeType ?? 1, w, h),
+            x,
+            y,
+            w,
+            h,
+            rotation,
+            name: "Publisher shape",
+            fill: fill ?? { ...NO_FILL },
+            stroke: line,
+            shadow,
+            radius: Math.min(w, h) * 0.12,
+          });
+          shape.wrap = wrapFor(shapeInfo, esc);
+          page.objects.push(shape);
+          remember(seq, shape);
           shapeCount += 1;
           countTable();
         }
@@ -565,6 +615,64 @@ export function buildDocument(
         break;
       }
       convertObject(seq);
+    }
+
+    // Resolve wrap targets now that every object on the page has an id.
+    if (pendingWrapRefs.size) {
+      for (const obj of page.objects) {
+        if (obj.kind !== "text") continue;
+        const pending = pendingWrapRefs.get(obj.id);
+        if (!pending) continue;
+        const ids: string[] = [];
+        let missing = 0;
+        for (const refSeq of pending.seqs) {
+          const id = seqToObjectId.get(refSeq);
+          if (id) ids.push(id);
+          else missing += 1;
+        }
+        obj.wrapIds = ids;
+        if (missing) {
+          issues.push({
+            page: pageNo,
+            where: pending.where,
+            detail: `${missing} text wrap target${missing === 1 ? "" : "s"} could not be found on the page; the frame flows around the ${missing === 1 ? "one that remains" : `${Math.max(0, ids.length)} that remain`}${ids.length === 0 ? "" : "s"}.`,
+          });
+        }
+        // Tight, through and non-rectangular obstacles are approximated by
+        // their axis-aligned rectangle; name that when the PDF would differ.
+        for (const id of ids) {
+          const target = page.objects.find((o) => o.id === id);
+          if (!target) continue;
+          const targetSeq = [...seqToObjectId.entries()].find(([, mapped]) => mapped === id)?.[0];
+          const targetEsc = targetSeq != null ? escher.shapes.get(targetSeq) : undefined;
+          const targetInfo = targetSeq != null ? contents.shapeInfos.get(targetSeq) : undefined;
+          const rawType = targetInfo?.wrapTypeRaw ?? null;
+          const shapeType = targetEsc?.shapeType ?? 1;
+          const approx = targetEsc?.wrapTight || (rawType !== null && rawType !== 0x103 && rawType !== 0x100) || Math.abs(targetEsc?.rotation ?? 0) > 0.01 || (shapeType !== 1 && shapeType !== 0xca);
+          if (approx) {
+            issues.push({
+              page: pageNo,
+              where: pending.where,
+              objectId: target.id,
+              tag: "wrap-approximated",
+              detail: `Wrap around ${frameLocation(target.x, target.y, target.w, target.h)} is approximated by its rectangle; tight, rotated and custom outlines follow the box.`,
+            });
+          }
+        }
+      }
+    }
+
+    // Fit notes need the finished page so wrap obstacles are all present.
+    if (options.measureText !== false) {
+      for (const obj of page.objects) {
+        if (obj.kind === "table") {
+          const note = tableFitIssue(obj, pageNo);
+          if (note) issues.push(note);
+        } else if (obj.kind === "text" && obj.name === "Publisher text") {
+          const note = fitIssue(obj, pageNo, exclusionsForText(page, obj));
+          if (note) issues.push(note);
+        }
+      }
     }
 
     // Name the frames that failed, but do not bury the report under thousands.
@@ -605,7 +713,10 @@ export function buildDocument(
     );
   }
   warnings.push(
-    "Publisher's layout format is proprietary: positions, text, and pictures are recovered, but WordArt, wrapped text, and complex shapes may be approximate.",
+    "Publisher's layout format is proprietary: positions, text, pictures, and basic text wrap are recovered, but WordArt and complex shapes may be approximate.",
+  );
+  warnings.push(
+    "Publisher page numbers, dates, and other field codes are imported as fixed text; use Insert fields to make them update.",
   );
 
   if (unresolvedMasters.size) {
@@ -619,6 +730,7 @@ export function buildDocument(
   issues.unshift({
     page: null,
     where: "",
+    tag: "margins-estimated",
     detail: "Page margins were estimated (7% top/bottom, 7.5% left/right); Publisher's originals were not recovered.",
   });
 
@@ -667,7 +779,7 @@ export function finishImportOnPage(result: PubImportResult): PubImportResult {
         continue;
       }
       if (obj.kind !== "text" || obj.name !== "Publisher text") continue;
-      const issue = fitIssue(obj, index + 1);
+      const issue = fitIssue(obj, index + 1, exclusionsForText(page, obj));
       if (issue) report.issues.push(issue);
     }
   });
@@ -767,6 +879,8 @@ interface TableBuildArgs {
   fill: FillStyle | null;
   line: StrokeStyle;
   shadow: typeof DEFAULT_SHADOW;
+  tableArtwork?: EscherTableArtwork[];
+  onArtworkIssue?: (count: number, tableId: string) => void;
 }
 
 /**
@@ -823,21 +937,127 @@ function buildTable(args: TableBuildArgs): TableObject | null {
     tableInfo.rowSizesEmu.length === rows
       ? tableInfo.rowSizesEmu.map((value) => value / EMU_PER_POINT)
       : Array.from({ length: rows }, () => args.h / rows);
-
-  return tableObject({
+  const columnWidths = widths.map((value) => (value > 0.1 ? value : args.w / columns));
+  const rowHeights = heights.map((value) => (value > 0.1 ? value : args.h / rows));
+  const unsupported = applyTableArtwork(
+    cells,
+    rows,
+    columns,
+    columnWidths.reduce((a, b) => a + b, 0),
+    rowHeights.reduce((a, b) => a + b, 0),
+    args.tableArtwork ?? [],
+    args.palette,
+  );
+  const built = tableObject({
     x: args.x,
     y: args.y,
     w: args.w,
     h: args.h,
     rotation: args.rotation,
     name: "Publisher table",
-    columns: widths.map((value) => (value > 0.1 ? value : args.w / columns)),
-    rows: heights.map((value) => (value > 0.1 ? value : args.h / rows)),
+    columns: columnWidths,
+    rows: rowHeights,
     cells,
     fill: args.fill ?? { ...NO_FILL },
     stroke: args.line,
     shadow: args.shadow,
   });
+  if (unsupported) args.onArtworkIssue?.(unsupported, built.id);
+  return built;
+}
+
+/**
+ * Applies Publisher's table fill and rule records to the rebuilt cells. A
+ * record's grid corners are inclusive grid indices; a horizontal rule spans a
+ * row boundary, and a vertical rule spans a column boundary. Returns how many
+ * records used a pattern the model cannot carry.
+ */
+function applyTableArtwork(
+  cells: TableCell[],
+  rows: number,
+  columns: number,
+  tableWidth: number,
+  tableHeight: number,
+  artwork: EscherTableArtwork[],
+  palette: { r: number; g: number; b: number }[],
+): number {
+  let unsupported = 0;
+  const filledCells = new Set<number>();
+  const resolveRule = (item: EscherTableArtwork): { color: string; width: number } | null | "bad" => {
+    if (!item.fillEnabled) return null;
+    const fill = item.fill;
+    if (!fill || fill.kind !== "solid" || fill.colorRef === undefined) return "bad";
+    const width = item.lineWidthEmu ? item.lineWidthEmu / EMU_PER_POINT : 0;
+    if (!(width > 0)) return "bad";
+    return { color: rgbToHex(resolveColor(fill.colorRef, palette)), width };
+  };
+
+  for (const item of artwork) {
+    if (item.kind === 0) {
+      const index = item.cellIndex ?? 0;
+      if (index >= cells.length) {
+        unsupported += 1;
+        continue;
+      }
+      if (!item.fillEnabled) continue;
+      const fill = item.fill;
+      if (!fill || fill.kind !== "solid" || fill.colorRef === undefined) {
+        unsupported += 1;
+        continue;
+      }
+      if (filledCells.has(index)) {
+        unsupported += 1;
+        continue;
+      }
+      filledCells.add(index);
+      cells[index].fill = rgbToHex(resolveColor(fill.colorRef, palette));
+      continue;
+    }
+    if (item.kind !== 1 && item.kind !== 2) {
+      unsupported += 1;
+      continue;
+    }
+    const row = item.row ?? 0;
+    const col = item.col ?? 0;
+    const endRow = item.endRow ?? 0;
+    const endCol = item.endCol ?? 0;
+    const horizontal = item.kind === 1;
+    const valid = horizontal
+      ? row === endRow && endCol > col && row <= rows && col < columns && endCol <= columns
+      : col === endCol && endRow > row && col <= columns && row < rows && endRow <= rows;
+    if (!valid) {
+      unsupported += 1;
+      continue;
+    }
+    const rule = resolveRule(item);
+    if (rule === "bad") {
+      unsupported += 1;
+      continue;
+    }
+    if (!rule) continue;
+    if (horizontal && rule.width > tableHeight) {
+      unsupported += 1;
+      continue;
+    }
+    if (!horizontal && rule.width > tableWidth) {
+      unsupported += 1;
+      continue;
+    }
+    for (const cell of cells) {
+      const cellRight = cell.col + cell.colSpan;
+      const cellBottom = cell.row + cell.rowSpan;
+      if (horizontal) {
+        if (cellRight <= col || cell.col >= endCol) continue;
+        if (cell.row === row) cell.borders = { ...cell.borders, top: { ...rule } };
+        if (cellBottom === row) cell.borders = { ...cell.borders, bottom: { ...rule } };
+      } else {
+        if (cellBottom <= row || cell.row >= endRow) continue;
+        if (cell.col === col) cell.borders = { ...cell.borders, left: { ...rule } };
+        if (cellRight === col) cell.borders = { ...cell.borders, right: { ...rule } };
+      }
+    }
+  }
+  return unsupported;
 }
 
 function clampPadding(value: number): number {
@@ -927,16 +1147,22 @@ interface FlatChar {
 function flattenStory(story: Story): FlatChar[] {
   const out: FlatChar[] = [];
   for (const para of story.paragraphs) {
+    let endsWithMark = false;
     for (const span of para.spans) {
+      endsWithMark = span.text.endsWith("\n");
       for (let i = 0; i < span.text.length; i++) {
         out.push({ ch: span.text[i], style: span.style, paraStyle: para.style });
       }
     }
-    out.push({
-      ch: "\n",
-      style: para.spans[para.spans.length - 1]?.style ?? {},
-      paraStyle: para.style,
-    });
+    // Parsed stories keep their paragraph mark in the span text; synthetic
+    // paragraphs may omit it.
+    if (!endsWithMark) {
+      out.push({
+        ch: "\n",
+        style: para.spans[para.spans.length - 1]?.style ?? {},
+        paraStyle: para.style,
+      });
+    }
   }
   return out;
 }
@@ -981,9 +1207,9 @@ function charsToParagraphs(chars: FlatChar[]): StoryParagraph[] {
 }
 
 /**
- * Splits a table story at the cell ends its TCD chunk lists. The ends are byte
- * offsets, so each becomes a character offset by halving it. A list that does
- * not pair with the cells is refused, so the caller can fall back.
+ * Splits a table story at the cell ends its TCD chunk lists. The ends are
+ * exclusive character offsets into the story text. A list that does not pair
+ * with the cells is refused, so the caller can fall back.
  */
 function splitStoryByEnds(
   story: Story,
@@ -995,7 +1221,7 @@ function splitStoryByEnds(
   const groups: StoryParagraph[][] = [];
   let start = 0;
   for (const end of ends) {
-    const stop = Math.min(flat.length, Math.max(start, Math.round(end / 2)));
+    const stop = Math.min(flat.length, Math.max(start, end));
     groups.push(charsToParagraphs(flat.slice(start, stop)));
     start = stop;
   }
@@ -1190,6 +1416,29 @@ function geometry(
   return { x, y, w, h };
 }
 
+/**
+ * Translate Publisher's wrap fields into the shared model. Field 4 is the
+ * wrap mode (0x100 None, 0x103 or absent Square); field 5 picks a side
+ * (0x101 Left, 0x102 Right, 0x103 Largest, otherwise Both). Distances come
+ * from the Escher properties in EMU.
+ */
+function wrapFor(shapeInfo: ShapeInfo | undefined, esc: EscherShape | undefined): WrapStyle {
+  const raw = shapeInfo?.wrapTypeRaw ?? null;
+  if (raw === 0x100) return { ...NO_WRAP };
+  const sideRaw = shapeInfo?.wrapSideRaw ?? null;
+  const sides: WrapSides =
+    sideRaw === 0x101 ? "left" : sideRaw === 0x102 ? "right" : sideRaw === 0x103 ? "largest" : "both";
+  const d = esc?.wrapDistancesEmu;
+  return {
+    mode: "square",
+    sides,
+    left: Math.max(0, (d?.left ?? 0) / EMU_PER_POINT),
+    top: Math.max(0, (d?.top ?? 0) / EMU_PER_POINT),
+    right: Math.max(0, (d?.right ?? 0) / EMU_PER_POINT),
+    bottom: Math.max(0, (d?.bottom ?? 0) / EMU_PER_POINT),
+  };
+}
+
 function fillToStyle(fill: NonNullable<EscherShape["fill"]>, palette: { r: number; g: number; b: number }[], images: EscherImage[]): FillStyle | null {
   if (fill.kind === "solid" && fill.colorRef !== undefined) {
     return {
@@ -1281,12 +1530,14 @@ function frameLocation(x: number, y: number, w: number, h: number): string {
  * loses lines on screen and in print, so record both cases instead of letting
  * the change pass unmentioned.
  */
-function fitIssue(obj: TextObject, pageNo: number): PubIssue | null {
-  const fit = textFit(obj);
+function fitIssue(obj: TextObject, pageNo: number, exclusions = [] as import("../textWrap").WrapExclusion[]): PubIssue | null {
+  const fit = textFit(obj, exclusions);
   if (!fit || (fit.scale >= 0.98 && !fit.clipped)) return null;
   return {
     page: pageNo,
     where: frameLocation(obj.x, obj.y, obj.w, obj.h),
+    objectId: obj.id,
+    tag: fit.clipped ? "text-clipped" : "text-shrunk",
     detail: fit.clipped
       ? `Text still needs ${Math.ceil(fit.needed)} pt at ${Math.round(fit.scale * 100)}% of its set size; the frame holds ${Math.floor(fit.available)} pt, so the rest is clipped.`
       : `Text was shrunk to ${Math.round(fit.scale * 100)}% of its set size to fit the frame.`,
@@ -1319,15 +1570,17 @@ function tableFitIssue(obj: TableObject, pageNo: number): PubIssue | null {
   return {
     page: pageNo,
     where: frameLocation(obj.x, obj.y, obj.w, obj.h),
+    objectId: obj.id,
+    tag: "table-text",
     detail: `Table text: ${parts.join("; ")}.`,
   };
 }
 
-function textFit(obj: TextObject): { scale: number; needed: number; available: number; clipped: boolean } | null {
+function textFit(obj: TextObject, exclusions: import("../textWrap").WrapExclusion[] = []): { scale: number; needed: number; available: number; clipped: boolean } | null {
   if (typeof document === "undefined") return null;
   const paragraphs = parseRichText(obj.html, obj.style.align);
   const metrics = objectTextMetrics(obj);
-  const fitted = fitText(paragraphs, obj, metrics.colW, metrics.columns, metrics.boxH);
+  const fitted = fitText(paragraphs, obj, metrics.colW, metrics.columns, metrics.boxH, undefined, exclusions);
   if (!fitted.clipped && fitted.scale === 1) return null;
   return {
     scale: fitted.scale,
