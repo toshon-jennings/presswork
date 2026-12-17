@@ -1,6 +1,6 @@
 # Presswork plan — recent projects, security hardening and tests
 
-_Recorded: 16 December 2026. Earlier work up to commit `35f8672` is committed and pushed; later edits are listed in the working tree until the user asks for a commit._
+_Recorded: 17 December 2026. Work up to commit `b347228` (logo) is committed and pushed. The landing footer, privacy statement, profile link and What's new page are in the next commit._
 
 This plan keeps the whole thread in one place: what was built, the decisions
 made, the answers given, and what is still open. Read it with `ROADMAP.md`
@@ -261,6 +261,47 @@ time.
   512 px, and the start screen and titlebar show the new mark (headless Chrome
   screenshot).
 
+### 4.6 Landing footer, privacy statement and repo link — done 17 Dec 2026
+
+- The start screen has a footer strip at the bottom (`StartScreen.tsx`,
+  `.start-footer` in `styles.css`): left shows `Presswork 1.0.0 · © 2026
+  Toshon Jennings`; right links to Privacy, Third-party notices, Licence,
+  GitHub repo and GitHub profile (`https://github.com/toshon-jennings`).
+  External links open in a new tab with `rel="noopener noreferrer"`.
+  The privacy page footer also links the author name and profile.
+- New static page `public/privacy.html` (copied to `dist/privacy.html`): plain
+  English statement covering local file handling, the three `localStorage` keys
+  (`presswork.draft.v1`, `presswork.recent.v1`, `presswork.theme.v1`), no
+  cookies/analytics/external requests, GitHub Pages hosting logs, bundled
+  third-party code/fonts, changes and contact. Self-contained CSS with
+  light/dark `prefers-color-scheme`, bundled fonts, a strict meta CSP
+  (`default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src
+  'self'`), and links back to the app and repo.
+- Footer privacy link uses `./privacy.html`, so it works under the GitHub Pages
+  subpath and in local preview/dev.
+- `README.md` privacy section corrected (it still mentioned Google Fonts) and
+  now links the privacy statement.
+- Footer also links **GitHub profile** (`https://github.com/toshon-jennings`),
+  and the privacy page footer links the author name to it.
+
+### 4.7 What's new — done 17 Dec 2026
+
+- New static page `public/whats-new.html`, listed first in the start-screen
+  footer (after Privacy). It lists recent changes newest first: 17 Dec 2026
+  (logo, footer, privacy statement, What's new page) and 16 Dec 2026
+  (self-hosted fonts, recent projects, size limits, stricter checks and
+  security policy).
+- **Plain-language rule:** every entry is written in plain language (short
+  sentences, common words, active voice, what changed for the user). The rule
+  is recorded in a comment at the top of `whats-new.html` and here: add a new
+  entry at the top for each release, and keep the wording plain.
+- Shared styling moved from inline `<style>` in `privacy.html` to
+  `public/page.css`, used by both pages. Their CSP meta tags now allow
+  `style-src 'self'` instead of inline styles.
+- No scrolling ticker: motion would distract on the start screen, needs pause
+  and reduced-motion handling, and implies a live feed while the app is static
+  and offline-first.
+
 ---
 
 ## 5. Open follow-ups (not started)
@@ -324,6 +365,11 @@ Ordered by value:
 | `src/components/Icon.tsx` | `logo` icon uses the colophon paths |
 | `src/components/StartScreen.tsx`, `src/components/Ribbon.tsx` | Brand icon sized to fill the tile |
 | `src/styles.css` | `.brand-mark` fills the tile and matches the favicon corner radius |
+| `public/privacy.html` | Privacy statement page (static, light/dark, CSP meta) |
+| `public/whats-new.html` | What's new page (static, plain language, newest first; plain-language rule at the top) |
+| `public/page.css` | Shared styles for the privacy and What's new pages (light/dark) |
+| `src/components/StartScreen.tsx`, `src/styles.css` | Start-screen footer with version/copyright and links (Privacy, What's new, Third-party notices, Licence, GitHub repo, GitHub profile) |
+| `README.md` | Privacy section updated to match self-hosted fonts and local storage |
 
 Untracked from earlier work: `public/icons/`, `public/manifest.webmanifest`.
 `index.html` is modified for earlier work and still loads Google Fonts.

@@ -2822,7 +2822,7 @@ p.report-hint {
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 22px 20px 40px;
+  padding: 22px 20px 24px;
   display: flex;
   align-items: flex-start;
   gap: 18px;
@@ -3184,14 +3184,55 @@ p.report-hint {
   white-space: nowrap;
 }
 
+.start-footer {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 12px 20px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.start-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.start-footer-links a {
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  padding-bottom: 1px;
+}
+
+.start-footer-links a:hover,
+.start-footer-links a:focus-visible {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
 /* ------------------------------------------------------------------ */
 /* Responsive                                                          */
 /* ------------------------------------------------------------------ */
 
 @media (max-width: 1220px) {
   .start-body {
-    padding: 18px 16px 32px;
+    padding: 18px 16px 24px;
     gap: 14px;
+  }
+  .start-footer {
+    padding: 12px 16px 16px;
   }
   .start-rail {
     width: 168px;
@@ -3254,8 +3295,13 @@ p.report-hint {
   }
   .start-body {
     flex-direction: column;
-    padding: 14px 14px 32px;
+    padding: 14px 14px 20px;
     gap: 14px;
+  }
+  .start-footer {
+    padding: 12px 14px 16px;
+    flex-direction: column;
+    align-items: flex-start;
   }
   .start-header {
     padding: 0 12px;

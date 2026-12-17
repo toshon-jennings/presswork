@@ -132,7 +132,7 @@ The editor, PNG export and PDF export share one text-layout and metrics module (
 
 ## Privacy
 
-Documents are read and rendered locally. There is no backend, no account and no analytics, and no document data is sent anywhere. The only external requests are the app's static assets and Google Fonts for the interface.
+Documents are read and rendered locally. There is no backend, no account and no analytics, and no document data is sent anywhere. The app makes no external requests: fonts are self-hosted and all assets come from the same site. Drafts, recent projects and the theme choice are stored in the browser's local storage. See the [privacy statement](public/privacy.html) for details.
 
 ## Status
 

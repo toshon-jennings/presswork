@@ -229,6 +229,46 @@ export function StartScreen({ onTemplate, onBlank, onFiles, recents, hasDraft, o
         </aside>
       </div>
 
+      <footer className="start-footer">
+        <span className="start-footer-info">Presswork 1.0.0 · © 2026 Toshon Jennings</span>
+        <nav className="start-footer-links" aria-label="About Presswork">
+          <a href="./privacy.html" target="_blank" rel="noopener">
+            Privacy
+          </a>
+          <a href="./whats-new.html" target="_blank" rel="noopener">
+            What's new
+          </a>
+          <a
+            href="https://github.com/toshon-jennings/presswork/blob/main/THIRD_PARTY_NOTICES.md"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Third-party notices
+          </a>
+          <a
+            href="https://github.com/toshon-jennings/presswork/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Licence
+          </a>
+          <a
+            href="https://github.com/toshon-jennings/presswork"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub repo
+          </a>
+          <a
+            href="https://github.com/toshon-jennings"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub profile
+          </a>
+        </nav>
+      </footer>
+
       <input
         ref={inputRef}
         type="file"
