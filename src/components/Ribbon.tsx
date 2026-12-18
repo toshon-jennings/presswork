@@ -587,21 +587,17 @@ export function Ribbon(props: RibbonProps) {
             <div className="file-actions">
               <FileAction icon="plus" title="New publication" blurb="Start from a template or a blank page" onClick={props.onNew} />
               <FileAction icon="folder" title="Open…" blurb="Open a Presswork .presswork file" onClick={props.onOpen} />
-              <FileAction icon="pub" title="Import Microsoft Publisher…" blurb="Open a .pub file from Publisher 2002–2019" onClick={props.onImportPub} accent />
+              <FileAction icon="pub" title="Import Publisher…" blurb="Open a .pub file from Publisher 2002–2019" onClick={props.onImportPub} accent />
               <FileAction icon="save" title="Save" blurb="Download the editable .presswork file" onClick={props.onSave} />
               <FileAction icon="pdf" title="Export as PDF" blurb="Press-ready pages with selectable text" onClick={props.onExportPdf} disabled={busy} />
               <FileAction icon="png" title="Export page as PNG" blurb="The current page as a high-resolution image" onClick={props.onExportPng} disabled={busy} />
               <FileAction icon="letter" title="Page setup" blurb="Page size, orientation, and margins" onClick={props.onPageSetup} />
             </div>
             <div className="file-side">
-              <div className="file-side-card">
-                <Icon name="pub" size={26} />
-                <h3>Your .pub files, opened</h3>
-                <p>
-                  Publisher's file format is undocumented. Presswork reads the compound document directly: pages, text boxes, pictures, and
-                  shape geometry. Master pages and WordArt come through simplified, and the import report says what changed.
-                </p>
-              </div>
+              <p className="file-side-note">
+                <Icon name="pub" size={15} />
+                <span>Reads .pub files directly. Some effects come through simplified.</span>
+              </p>
               <button type="button" className="close-doc" onClick={props.onClose}>
                 Close publication
               </button>
@@ -744,9 +740,9 @@ function FileAction({
   accent?: boolean;
 }) {
   return (
-    <button type="button" className={`file-action ${accent ? "accent" : ""}`} onClick={onClick} disabled={disabled}>
+    <button type="button" className={`file-action ${accent ? "accent" : ""}`} onClick={onClick} disabled={disabled} title={`${title} — ${blurb}`}>
       <span className="file-action-icon">
-        <Icon name={icon} size={19} />
+        <Icon name={icon} size={16} />
       </span>
       <span className="file-action-copy">
         <strong>{title}</strong>

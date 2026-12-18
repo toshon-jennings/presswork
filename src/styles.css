@@ -1065,35 +1065,36 @@ button:disabled {
 /* File backstage */
 
 .ribbon-body:has(.backstage) {
-  min-height: 188px;
+  min-height: 62px;
 }
 
 .backstage {
   display: flex;
-  gap: 24px;
+  align-items: center;
+  gap: 12px;
   width: 100%;
-  padding: 3px 6px 8px;
+  padding: 0 4px 1px;
 }
 
 .file-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(220px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 4px;
   flex: 1;
-  max-width: 660px;
-  align-content: start;
+  align-content: center;
 }
 
 .file-action {
   display: flex;
   align-items: center;
   text-align: left;
-  gap: 10px;
-  padding: 7px 10px;
+  gap: 6px;
+  padding: 4px 6px;
   border: 1px solid var(--control-border);
   border-radius: 2px;
   background: var(--surface-raised);
-  min-height: 46px;
+  min-height: 38px;
+  min-width: 0;
 }
 
 .file-action:hover {
@@ -1107,8 +1108,8 @@ button:disabled {
 }
 
 .file-action-icon {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   border-radius: 2px;
   background: var(--surface-soft);
   color: var(--icon);
@@ -1131,12 +1132,15 @@ button:disabled {
 }
 
 .file-action-copy strong {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .file-action-copy span {
-  font-size: 9.5px;
+  font-size: 9px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1148,35 +1152,28 @@ button:disabled {
 }
 
 .file-side {
-  width: 320px;
+  width: 172px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  justify-content: center;
+  gap: 4px;
   flex: none;
 }
 
-.file-side-card {
-  background: var(--surface-soft);
-  border: 1px solid var(--line-soft);
-  border-radius: 2px;
-  padding: 12px 14px;
-}
-
-.file-side-card svg {
-  color: var(--accent);
-}
-
-.file-side-card h3 {
-  margin: 6px 0 4px;
-  font-family: var(--display-font);
-  font-size: 17px;
-}
-
-.file-side-card p {
+.file-side-note {
   margin: 0;
-  font-size: 10px;
-  line-height: 1.5;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 9.5px;
+  line-height: 1.3;
   color: var(--muted);
+}
+
+.file-side-note svg {
+  color: var(--accent);
+  flex: none;
+  margin-top: 1px;
 }
 
 .close-doc {
@@ -1185,9 +1182,9 @@ button:disabled {
   background: transparent;
   color: var(--accent-dim);
   border-radius: 0;
-  height: 28px;
-  padding: 0 11px;
-  font-size: 10.5px;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
 }
 
 .close-doc:hover {
@@ -3460,7 +3457,7 @@ p.report-hint {
     min-height: 60px;
   }
   .file-actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .file-side {
     display: none;
