@@ -585,13 +585,13 @@ export function Ribbon(props: RibbonProps) {
         {tab === "file" && (
           <div className="backstage">
             <div className="file-actions">
-              <FileAction icon="plus" title="New publication" blurb="Start from a template or a blank page" onClick={props.onNew} />
-              <FileAction icon="folder" title="Open…" blurb="Open a Presswork .presswork file" onClick={props.onOpen} />
-              <FileAction icon="pub" title="Import Publisher…" blurb="Open a .pub file from Publisher 2002–2019" onClick={props.onImportPub} accent />
-              <FileAction icon="save" title="Save" blurb="Download the editable .presswork file" onClick={props.onSave} />
-              <FileAction icon="pdf" title="Export as PDF" blurb="Press-ready pages with selectable text" onClick={props.onExportPdf} disabled={busy} />
-              <FileAction icon="png" title="Export page as PNG" blurb="The current page as a high-resolution image" onClick={props.onExportPng} disabled={busy} />
-              <FileAction icon="letter" title="Page setup" blurb="Page size, orientation, and margins" onClick={props.onPageSetup} />
+              <FileAction icon="plus" title="New publication" blurb="Template or blank" onClick={props.onNew} />
+              <FileAction icon="folder" title="Open…" blurb="Open .presswork file" onClick={props.onOpen} />
+              <FileAction icon="pub" title="Import Publisher…" blurb="Publisher 2002–2019" onClick={props.onImportPub} accent />
+              <FileAction icon="save" title="Save" blurb="Save .presswork file" onClick={props.onSave} />
+              <FileAction icon="pdf" title="Export as PDF" blurb="Press-ready pages" onClick={props.onExportPdf} disabled={busy} />
+              <FileAction icon="png" title="Export page as PNG" blurb="Current page image" onClick={props.onExportPng} disabled={busy} />
+              <FileAction icon="letter" title="Page setup" blurb="Size and margins" onClick={props.onPageSetup} />
             </div>
             <div className="file-side">
               <p className="file-side-note">

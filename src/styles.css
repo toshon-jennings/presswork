@@ -1078,7 +1078,7 @@ button:disabled {
 
 .file-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
   flex: 1;
   align-content: center;
@@ -1191,6 +1191,31 @@ button:disabled {
   background: var(--accent-tint);
   border-color: var(--accent-soft-line);
   color: var(--accent-deep);
+}
+
+/* Drop the side note before the action buttons get too narrow for their
+   labels. Below 984px the seven buttons use four columns instead. */
+@media (max-width: 1279px) {
+  .file-side {
+    display: none;
+  }
+}
+
+@media (max-width: 1060px) {
+  .file-action {
+    padding: 4px;
+    gap: 4px;
+  }
+  .file-action-icon {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@media (max-width: 983px) {
+  .file-actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* ------------------------------------------------------------------ */
