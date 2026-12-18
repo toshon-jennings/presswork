@@ -1,4 +1,5 @@
 import { Dialog } from "./Dialogs";
+import { WHATS_NEW_ENTRIES, WHATS_NEW_UPDATED } from "../content/whatsNew";
 
 export type InfoKind = "privacy" | "whatsNew";
 
@@ -101,97 +102,21 @@ export function InfoDialog({ kind, onClose }: { kind: InfoKind; onClose: () => v
   }
 
   return (
-    <Dialog title="What's new" subtitle="Updated 17 December 2026" onClose={onClose} width={620}>
+    <Dialog title="What's new" subtitle={`Updated ${WHATS_NEW_UPDATED}`} onClose={onClose} width={620}>
       <div className="info-doc">
         <p className="info-lede">New changes are listed first. Presswork is free and open source.</p>
 
-        <section className="info-entry">
-          <p className="info-date">17 December 2026</p>
-          <h3>Closer Publisher imports and publishing helpers</h3>
-          <ul>
-            <li>
-              Tables with cell fills and rules now import as editable tables. Merged cells keep their shape too.
-            </li>
-            <li>
-              Text can wrap around objects. Set wrap mode, sides, and distances in the Inspector, and the editor, PNG,
-              and PDF all use the same flow.
-            </li>
-            <li>
-              Live fields for page number, page count, date, and title. Insert them from the Insert tab, edit their
-              source text, and see the current value on the page and in exports.
-            </li>
-            <li>
-              Preflight in the PDF export window lists overflowing text, low-resolution pictures, content near the trim
-              edge, empty pages, substituted fonts, and crop marks with too little bleed.
-            </li>
-            <li>
-              Import notes such as table rebuilds, skipped pictures, and approximated wrap outlines now appear as small
-              clickable badges above the page. They are never saved in the document.
-            </li>
-            <li>
-              PICT pictures now draw, and WMF and EMF clip art now draws text and inline bitmaps instead of losing
-              them.
-            </li>
-            <li>Paste from Word keeps headings, bold text, and simple bulleted or numbered lists.</li>
-            <li>The Design tab shows the document palette and warns when text contrast is below 4.5:1.</li>
-            <li>
-              Merge a CSV into a template from the Insert tab. Each row becomes a page, with column values filled into
-              placeholders such as {"{{Name}}"}.
-            </li>
-            <li>
-              The start screen sample is now a real Publisher file, and a browser end-to-end check exercises the start
-              screen, import, editing, PDF export, and PNG export.
-            </li>
-            <li>
-              The File tab is now compact. Its seven buttons fit in one row on common screen widths, and no label is
-              cut off.
-            </li>
-          </ul>
-        </section>
-
-        <section className="info-entry">
-          <p className="info-date">17 December 2026</p>
-          <h3>New logo and clearer information</h3>
-          <ul>
-            <li>
-              New logo: a large P on a rust plate, in the style of letterpress printing. It shows in the app, in the
-              browser tab, and on the app icons.
-            </li>
-            <li>
-              New footer on the start screen. Privacy and this page open in a window inside the app. The footer also
-              links to the licence, third-party notices, the GitHub repo, and the author's GitHub profile.
-            </li>
-            <li>
-              New privacy statement. It explains in plain words what stays on your device and what the app stores in
-              your browser.
-            </li>
-            <li>New What's new window, so changes are easy to find.</li>
-          </ul>
-        </section>
-
-        <section className="info-entry">
-          <p className="info-date">16 December 2026</p>
-          <h3>Faster loading and safer files</h3>
-          <ul>
-            <li>
-              Fonts now come with the app. Presswork no longer loads fonts from Google, so it starts faster and works
-              offline.
-            </li>
-            <li>New Recent projects list on the start screen. Reopen a recent project with one click.</li>
-            <li>
-              Large picture or file? When a picture is over 10 MB, Presswork offers to make it smaller. Files over
-              50 MB are stopped with a clear message.
-            </li>
-            <li>
-              Stricter checks on opened files and saved drafts. Bad data cannot add scripts or links to other sites
-              to the app.
-            </li>
-            <li>
-              The app now has a stricter security policy. When browser storage is full, Presswork says so and tells
-              you how to save your work as a file.
-            </li>
-          </ul>
-        </section>
+        {WHATS_NEW_ENTRIES.map((entry, index) => (
+          <section className="info-entry" key={index}>
+            <p className="info-date">{entry.date}</p>
+            <h3>{entry.title}</h3>
+            <ul>
+              {entry.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{item}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </Dialog>
   );

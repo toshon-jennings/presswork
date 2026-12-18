@@ -133,7 +133,7 @@ Tracked under `tests/fixtures/publisher/`:
 ## Checks
 
 - Build: `bun run build`
-- Tests: `bun test` (179 tests across 23 files; all pass)
+- Tests: `bun test` (183 tests across 24 files; all pass). `tests/whatsNew.test.ts` fails if the static `public/whats-new.html` or the in-app What's new window drifts from `src/content/whatsNew.ts` in wording, punctuation, entry order or updated date, and checks the window holds no hardcoded copy.
 - Browser: `bun run build && bun run e2e`; needs Chrome/Chromium (`CHROME_PATH` if not in the usual place) and Poppler `pdftotext`/`pdftohtml` on PATH (or `/opt/homebrew/bin`). It runs the badge, preflight, palette, live-field, save/reopen, PDF/PNG, CSV and Word paste checks above.
 - Fidelity: `bun run diff <fixture.pub> <fixture.pdf>`
 - Text fit: `bun run fitcheck <fixture.pub>`
