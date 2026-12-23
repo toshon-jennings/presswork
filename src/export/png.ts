@@ -1,7 +1,7 @@
 import { parseRichText, type TextRun } from "../model/html";
 import { resolveDocFields } from "../format/fields";
-import type { Doc, FillStyle, Page, ShapeObject, TableObject, TextObject } from "../model/types";
-import { hexToRgba } from "../model/render";
+import type { Doc, FillStyle, Page, ShapeObject, StrokeStyle, TableObject, TextObject } from "../model/types";
+import { hexToRgba, shapeRadius, STROKE_DASH } from "../model/render";
 import { cellObjects, placedCells } from "../format/tableLayout";
 import { exclusionsForText, type WrapExclusion } from "../format/textWrap";
 import { safeImageSrc } from "../lib/files";
@@ -90,9 +90,6 @@ function shapePath(ctx: CanvasRenderingContext2D, shape: ShapeObject): void {
     case "ellipse":
       ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
       break;
-    case "roundRect":
-      roundedRectPath(ctx, x, y, w, h, shape.radius);
-      break;
     case "triangle":
       ctx.moveTo(cx, y);
       ctx.lineTo(x + w, y + h);
@@ -140,16 +137,13 @@ function shapePath(ctx: CanvasRenderingContext2D, shape: ShapeObject): void {
       ctx.lineTo(x + w, cy);
       break;
     default:
-      roundedRectPath(ctx, x, y, w, h, 0);
+      roundedRectPath(ctx, x, y, w, h, shapeRadius(shape.shape, w, h, shape.radius));
   }
 }
 
-function applyStroke(ctx: CanvasRenderingContext2D, width: number, dash: string): void {
+function applyStroke(ctx: CanvasRenderingContext2D, width: number, dash: StrokeStyle["dash"]): void {
   ctx.lineWidth = Math.max(0.4, width);
-  if (dash === "dash") ctx.setLineDash([6, 4]);
-  else if (dash === "dot") ctx.setLineDash([1.5, 3]);
-  else if (dash === "dashdot") ctx.setLineDash([6, 3, 1.5, 3]);
-  else ctx.setLineDash([]);
+  ctx.setLineDash(STROKE_DASH[dash]);
 }
 
 function drawJustifiedRun(
@@ -187,15 +181,10 @@ function drawTextBlock(ctx: CanvasRenderingContext2D, obj: TextObject, exclusion
   if (s.valign === "middle") startY += Math.max(0, (obj.h - padding * 2 - layout.maxColumnHeight) / 2);
   else if (s.valign === "bottom") startY += Math.max(0, obj.h - padding * 2 - layout.maxColumnHeight);
 
-  const rad = (obj.rotation * Math.PI) / 180;
-  const cx = obj.x + obj.w / 2;
-  const cy = obj.y + obj.h / 2;
+  // The caller has already rotated the context to the frame.
   ctx.save();
-  if (obj.rotation) {
-    ctx.translate(cx, cy);
-    ctx.rotate(rad);
-    ctx.translate(-cx, -cy);
-  }
+  // Underlines must not inherit the dash of the frame's outline.
+  ctx.setLineDash([]);
   ctx.textBaseline = "alphabetic";
   const columnY = new Array<number>(columns).fill(startY);
 
@@ -271,6 +260,7 @@ function drawTableObject(ctx: CanvasRenderingContext2D, obj: TableObject): void 
     }
   }
   ctx.shadowColor = "transparent";
+  ctx.setLineDash([]);
   const placed = placedCells(obj);
   for (const spot of placed) {
     const cell = obj.cells[spot.index];
@@ -381,8 +371,9 @@ export async function exportPagePng(source: Doc, pageIndex: number, requestedSca
       if (obj.shape !== "line" && obj.fill.type !== "none") {
         ctx.fillStyle = gradientFor(ctx, obj.fill, obj.w, obj.h);
         ctx.fill();
+        // With no fill the outline casts the shadow, as it does on the canvas.
+        ctx.shadowColor = "transparent";
       }
-      ctx.shadowColor = "transparent";
       if (obj.stroke.enabled) {
         ctx.strokeStyle = obj.stroke.color;
         applyStroke(ctx, obj.stroke.width, obj.stroke.dash);

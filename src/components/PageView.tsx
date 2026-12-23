@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Doc, Page, SceneObject, TableObject, TextObject } from "../model/types";
+import type { Doc, Page, SceneObject, ShapeObject, TableObject, TextObject } from "../model/types";
 import { fontStack } from "../model/types";
 import { cleanWordHtml, escapeHtml, htmlForDisplay, parseRichText, sanitizeRichHtml, scaleHtmlLengths } from "../model/html";
 import { fieldContext, resolveFields, type FieldContext } from "../format/fields";
 import { fitText, objectTextMetrics } from "../format/textRender";
 import { exclusionsForText, type WrapExclusion } from "../format/textWrap";
 import { cellObjects as buildCellObjects, placedCells } from "../format/tableLayout";
-import { boxShadowCss, clipPathForShape, fillCss, safeColor, shadowCss, shapeRadius, strokeCss } from "../model/render";
+import { boxShadowCss, clipPathForShape, fillCss, safeColor, shadowCss, SHAPE_POINTS, shapeRadius, STROKE_DASH, strokeCss } from "../model/render";
 import { safeImageSrc } from "../lib/files";
 import { clearSavedSelection, rememberSelection } from "../lib/textSelection";
 
@@ -158,9 +158,6 @@ function ObjectView({ doc, obj, fieldCtx, exclusions = [], editing, interactive,
   }
 
   const isLine = obj.shape === "line";
-  const clip = clipPathForShape(obj.shape);
-  const outerFill = obj.stroke.enabled ? obj.stroke.color : fillCss(obj.fill);
-  const inset = obj.stroke.enabled ? Math.max(0, obj.stroke.width) : 0;
 
   return (
     <div
@@ -189,28 +186,46 @@ function ObjectView({ doc, obj, fieldCtx, exclusions = [], editing, interactive,
           }}
         />
       ) : (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            background: outerFill,
-            clipPath: clip,
-            borderRadius: shapeRadius(obj.shape, obj.w, obj.h, obj.radius),
-          }}
-        >
+        <>
           <div
             style={{
               position: "absolute",
-              inset: inset,
+              inset: 0,
               background: fillCss(obj.fill),
-              clipPath: clip,
-              borderRadius: shapeRadius(obj.shape, obj.w, obj.h, obj.radius),
-              opacity: obj.fill.type === "none" ? 0 : 1,
+              clipPath: clipPathForShape(obj.shape),
+              borderRadius: obj.shape === "ellipse" ? "50%" : shapeRadius(obj.shape, obj.w, obj.h, obj.radius),
             }}
           />
-        </div>
+          {obj.stroke.enabled && obj.stroke.width > 0 && <ShapeOutline obj={obj} />}
+        </>
       )}
     </div>
+  );
+}
+
+/** The outline alone, centred on the shape's edge the way the exports stroke it. */
+function ShapeOutline({ obj }: { obj: ShapeObject }) {
+  const { w, h, shape, stroke } = obj;
+  const points = SHAPE_POINTS[shape];
+  return (
+    <svg
+      width="100%"
+      height="100%"
+      style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      fill="none"
+      stroke={safeColor(stroke.color)}
+      strokeWidth={stroke.width}
+      strokeDasharray={STROKE_DASH[stroke.dash].join(" ") || undefined}
+      strokeMiterlimit={10}
+    >
+      {points ? (
+        <polygon points={points.map(([x, y]) => `${(x / 100) * w},${(y / 100) * h}`).join(" ")} />
+      ) : shape === "ellipse" ? (
+        <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} />
+      ) : (
+        <rect width={w} height={h} rx={shapeRadius(shape, w, h, obj.radius)} />
+      )}
+    </svg>
   );
 }
 
@@ -436,6 +451,9 @@ function TextBody({ obj, fieldCtx, exclusions = [], editing, onChange, onCommit,
     width: "100%",
     fontFamily: fontStack(s.fontFamily),
     fontSize: s.fontSize * fitScale,
+    fontWeight: s.bold ? 700 : undefined,
+    fontStyle: s.italic ? "italic" : undefined,
+    textDecoration: s.underline ? "underline" : undefined,
     lineHeight: s.lineHeight,
     color: s.color,
     textAlign: s.align,
@@ -500,8 +518,8 @@ function TextBody({ obj, fieldCtx, exclusions = [], editing, onChange, onCommit,
                   style={{
                     fontFamily: fontStack(run.family ?? s.fontFamily),
                     fontSize: run.size ?? s.fontSize * fitScale,
-                    fontWeight: run.bold || s.bold ? 700 : undefined,
-                    fontStyle: run.italic || s.italic ? "italic" : undefined,
+                    fontWeight: run.bold ?? s.bold ? 700 : undefined,
+                    fontStyle: run.italic ?? s.italic ? "italic" : undefined,
                     textDecoration: run.underline || s.underline ? "underline" : undefined,
                     color: run.color ?? s.color,
                     letterSpacing: `${run.letterSpacing ?? (s.letterSpacing ?? 0) * fitScale}px`,

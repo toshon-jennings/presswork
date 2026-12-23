@@ -27,8 +27,8 @@ export function runSize(run: TextRun, obj: TextObject): number {
 }
 
 export function runFont(run: TextRun, size: number, obj: TextObject): string {
-  const bold = run.bold || obj.style.bold;
-  const italic = run.italic || obj.style.italic;
+  const bold = run.bold ?? obj.style.bold;
+  const italic = run.italic ?? obj.style.italic;
   return `${italic ? "italic " : ""}${bold ? "700 " : ""}${size}px ${fontStack(run.family ?? obj.style.fontFamily)}`;
 }
 

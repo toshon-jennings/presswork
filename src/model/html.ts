@@ -221,8 +221,9 @@ export function htmlToPlain(html: string): string {
 
 export interface TextRun {
   text: string;
-  bold: boolean;
-  italic: boolean;
+  /** null means the run says nothing, so the frame's own setting applies. */
+  bold: boolean | null;
+  italic: boolean | null;
   underline: boolean;
   color: string | null;
   family: string | null;
@@ -376,8 +377,8 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
   };
 
   interface Ctx {
-    bold: boolean;
-    italic: boolean;
+    bold: boolean | null;
+    italic: boolean | null;
     underline: boolean;
     color: string | null;
     family: string | null;
@@ -385,7 +386,7 @@ export function parseRichText(html: string, baseAlign: Align = "left"): TextPara
     letterSpacing: number | null;
   }
 
-  const plain: Ctx = { bold: false, italic: false, underline: false, color: null, family: null, size: null, letterSpacing: null };
+  const plain: Ctx = { bold: null, italic: null, underline: false, color: null, family: null, size: null, letterSpacing: null };
 
   const styleOf = (el: HTMLElement, parent: Ctx): Ctx => {
     const next: Ctx = { ...parent };

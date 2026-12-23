@@ -1596,6 +1596,12 @@ button:disabled {
   padding-left: 1.15em;
 }
 
+/* "bolder" inside a bold frame would reach 900; the exports measure 700. */
+.text-body b,
+.text-body strong {
+  font-weight: 700;
+}
+
 .text-body a {
   color: inherit;
 }
