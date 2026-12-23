@@ -16,6 +16,16 @@ export const WHATS_NEW_UPDATED = "23 December 2026";
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
     date: "23 December 2026",
+    title: "Outlines and bold text show correctly",
+    items: [
+      "Shapes with an outline and no fill now show only the outline. Before, they showed as solid blocks.",
+      "Bold, italic, and underline set on a whole text box now show on the page.",
+      "Ovals now keep their true shape on the page.",
+      "PDF and PNG files now match the page more closely. Rounded corners, dashed lines, and rotated text are fixed.",
+    ],
+  },
+  {
+    date: "23 December 2026",
     title: "A desktop with a Start menu",
     items: [
       "Presswork now opens as a window on a desktop, with a taskbar and a Start menu. Move, minimize, maximize, or close the window. On small screens it fills the space above the taskbar.",

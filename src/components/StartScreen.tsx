@@ -253,7 +253,7 @@ export function StartScreen({ onTemplate, onBlank, onFiles, onSample, recents, h
       </div>
 
       <footer className="start-footer">
-        <span className="start-footer-info">Presswork 1.1.0 · © 2026 Toshon Jennings</span>
+        <span className="start-footer-info">Presswork 1.1.1 · © 2026 Toshon Jennings</span>
         <nav className="start-footer-links" aria-label="About Presswork">
           <button type="button" onClick={() => setInfo("privacy")}>
             Privacy
