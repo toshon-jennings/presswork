@@ -28,12 +28,12 @@ No install. No account. No upload.
 | **Edits** | Multi-page layouts, rich text, pictures, shapes, page setup |
 | **Exports** | PDF (all pages or selected pages, with optional bleed and crop marks), PNG (current page) |
 | **Runs** | 100% in the browser — documents never leave your device |
-| **Tests** | `bun test` — 151 tests across 21 files |
+| **Tests** | `bun test` — 186 tests across 25 files |
 | **Built with** | React 19, TypeScript, Vite 7, jsPDF |
 
 ## The editor
 
-![The Presswork editor showing a two-page newsletter: ribbon, page thumbnails, the layout canvas and the page inspector](docs/editor.png)
+![The Presswork editor in its desktop window, above a taskbar with a Start button, showing a two-page newsletter: ribbon, page thumbnails, the layout canvas and the page inspector](docs/editor.png)
 
 - **Pages and layout** — multiple pages, page size and orientation, margins, background colour, guides, zoom to fit.
 - **Rich text** — font family and size, colour, bold/italic/underline, alignment, justification, line height, letter spacing, columns, vertical alignment.
@@ -82,7 +82,7 @@ Open <http://127.0.0.1:5173>.
 ```bash
 bun run build     # type-check + production build into dist/
 bun run preview   # serve the production build locally
-bun test          # unit tests (151 tests across 21 files)
+bun test          # unit tests (186 tests across 25 files)
 ```
 
 ## Checking import fidelity
@@ -155,7 +155,7 @@ Documents are read and rendered locally. There is no backend, no account and no 
 
 ## Status
 
-Usable and deployed, but import fidelity is still the active problem. `bun test` runs 151 tests across 21 files — import readers, model and report, tables, pictures, text fit, fonts, save in place, security and theme boot — and the deploy workflow runs them before each build. Still missing: a real-world `.pub` corpus to compare against Publisher-exported PDFs, and a browser test that drives import, edit, save and export end to end. If a file imports badly, an anonymised copy plus a Publisher-exported PDF is the most useful bug report.
+Usable and deployed, but import fidelity is still the active problem. `bun test` runs 186 tests across 25 files — import readers, model and report, tables, pictures, text fit, fonts, save in place, security and theme boot — and the deploy workflow runs them before each build. Still missing: a real-world `.pub` corpus to compare against Publisher-exported PDFs, and a browser test that drives import, edit, save and export end to end. If a file imports badly, an anonymised copy plus a Publisher-exported PDF is the most useful bug report.
 
 ## Third-party notices
 
