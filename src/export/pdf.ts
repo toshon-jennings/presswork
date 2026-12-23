@@ -4,6 +4,7 @@ import { resolveDocFields } from "../format/fields";
 import type { Doc, FillStyle, SceneObject, ShapeObject, StrokeStyle, TableObject, TextObject } from "../model/types";
 import { cellObjects, placedCells } from "../format/tableLayout";
 import { exclusionsForText, type WrapExclusion } from "../format/textWrap";
+import { shapeRadius, STROKE_DASH } from "../model/render";
 import { closestFamily } from "../model/fonts";
 import { localFonts } from "../format/localFonts";
 import { embedFonts, resolveFace, type EmbeddedFonts } from "./pdfFonts";
@@ -78,8 +79,8 @@ function gradientAverage(fill: FillStyle): string {
 }
 
 function fontStyle(run: TextRun, fallback: TextObject["style"]): string {
-  const bold = run.bold || fallback.bold || HEAVY_FONTS.has(run.family ?? fallback.fontFamily);
-  const italic = run.italic || fallback.italic;
+  const bold = (run.bold ?? fallback.bold) || HEAVY_FONTS.has(run.family ?? fallback.fontFamily);
+  const italic = run.italic ?? fallback.italic;
   if (bold && italic) return "bolditalic";
   if (bold) return "bold";
   if (italic) return "italic";
@@ -182,10 +183,7 @@ function drawStroke(doc: jsPDF, stroke: StrokeStyle, scale = 1): void {
   const [r, g, b] = parseColor(stroke.color);
   doc.setDrawColor(r, g, b);
   doc.setLineWidth(Math.max(0.1, stroke.width * scale));
-  if (stroke.dash === "dash") doc.setLineDashPattern([3, 2], 0);
-  else if (stroke.dash === "dot") doc.setLineDashPattern([1, 2], 0);
-  else if (stroke.dash === "dashdot") doc.setLineDashPattern([3, 2, 1, 2], 0);
-  else doc.setLineDashPattern([], 0);
+  doc.setLineDashPattern(STROKE_DASH[stroke.dash], 0);
 }
 
 function rotatedPoint(x: number, y: number, rad: number, cx: number, cy: number): [number, number] {
@@ -296,6 +294,8 @@ function drawTextBackground(doc: jsPDF, obj: TextObject): void {
     const radius = Math.max(0, Math.min(obj.radius, Math.min(obj.w, obj.h) / 2));
     doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, style);
   }
+  // Underlines and rules drawn next must not inherit the dash.
+  doc.setLineDashPattern([], 0);
 }
 
 function drawTextObject(doc: jsPDF, obj: TextObject, ctx: CanvasRenderingContext2D, fonts: EmbeddedFonts, exclusions: WrapExclusion[] = []): void {
@@ -434,6 +434,7 @@ function drawTableObject(doc: jsPDF, obj: TableObject, ctx: CanvasRenderingConte
     drawStroke(doc, obj.stroke);
     const radius = Math.max(0, Math.min(obj.radius, Math.min(obj.w, obj.h) / 2));
     doc.roundedRect(obj.x, obj.y, obj.w, obj.h, radius, radius, style);
+    doc.setLineDashPattern([], 0);
   }
   for (const spot of placedCells(obj)) {
     const cell = obj.cells[spot.index];
@@ -516,13 +517,17 @@ function polygonPoints(shape: ShapeObject): Array<[number, number]> {
         [x + w * 0.6, y + h * 0.66],
         [x, y + h * 0.66],
       ];
-    default:
-      return [
-        [x, y],
-        [x + w, y],
-        [x + w, y + h],
-        [x, y + h],
-      ];
+    default: {
+      const r = shapeRadius(shape.shape, w, h, shape.radius);
+      const corners: Array<[number, number]> = [[x + w - r, y + r], [x + w - r, y + h - r], [x + r, y + h - r], [x + r, y + r]];
+      const steps = r ? 8 : 0;
+      return corners.flatMap(([px, py], corner) =>
+        Array.from({ length: steps + 1 }, (_, i): [number, number] => {
+          const t = (corner - 1 + (steps ? i / steps : 0)) * (Math.PI / 2);
+          return [px + Math.cos(t) * r, py + Math.sin(t) * r];
+        }),
+      );
+    }
   }
 }
 
@@ -563,15 +568,14 @@ function drawShapeObject(doc: jsPDF, shape: ShapeObject): void {
   } else if (shape.shape === "rect" || shape.shape === "roundRect") {
     if (shape.rotation) {
       drawPolygon(doc, polygonPoints(shape).map(([px, py]) => transform(px, py)), style);
-    } else if (shape.shape === "roundRect") {
-      const r = Math.max(0, Math.min(shape.radius, Math.min(shape.w, shape.h) / 2));
-      doc.roundedRect(shape.x, shape.y, shape.w, shape.h, r, r, style);
     } else {
-      doc.rect(shape.x, shape.y, shape.w, shape.h, style);
+      const r = shapeRadius(shape.shape, shape.w, shape.h, shape.radius);
+      doc.roundedRect(shape.x, shape.y, shape.w, shape.h, r, r, style);
     }
   } else {
     drawPolygon(doc, polygonPoints(shape).map(([px, py]) => transform(px, py)), style);
   }
+  doc.setLineDashPattern([], 0);
   try {
     doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: 1 }));
   } catch {

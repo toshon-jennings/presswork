@@ -26,6 +26,14 @@ export function fillCss(fill: FillStyle): string {
   return safeColor(fill.color, "transparent");
 }
 
+/** Dash lengths in document units, shared by the canvas, PNG and PDF. */
+export const STROKE_DASH: Record<StrokeStyle["dash"], number[]> = {
+  solid: [],
+  dash: [6, 4],
+  dot: [1.5, 3],
+  dashdot: [6, 3, 1.5, 3],
+};
+
 export function strokeCss(stroke: StrokeStyle): string {
   if (!stroke.enabled || stroke.width <= 0) return "none";
   const style = stroke.dash === "dash" ? "dashed" : stroke.dash === "dot" ? "dotted" : stroke.dash === "dashdot" ? "dashed" : "solid";
@@ -42,27 +50,22 @@ export function boxShadowCss(shadow: ShadowStyle): string {
   return `${shadow.dx}px ${shadow.dy}px ${shadow.blur}px ${hexToRgba(shadow.color, shadow.opacity)}`;
 }
 
+/** Outline corners of the straight-edged shapes, as percentages of the box. */
+export const SHAPE_POINTS: Partial<Record<ShapeKind, Array<[number, number]>>> = {
+  triangle: [[50, 0], [100, 100], [0, 100]],
+  diamond: [[50, 0], [100, 50], [50, 100], [0, 50]],
+  hexagon: [[25, 0], [75, 0], [100, 50], [75, 100], [25, 100], [0, 50]],
+  star: [[50, 0], [61, 35], [98, 35], [68, 57], [79, 91], [50, 70], [21, 91], [32, 57], [2, 35], [39, 35]],
+  arrow: [[0, 34], [60, 34], [60, 6], [100, 50], [60, 94], [60, 66], [0, 66]],
+};
+
 export function clipPathForShape(shape: ShapeKind): string | undefined {
-  switch (shape) {
-    case "triangle":
-      return "polygon(50% 0%, 100% 100%, 0% 100%)";
-    case "diamond":
-      return "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)";
-    case "hexagon":
-      return "polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)";
-    case "star":
-      return "polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)";
-    case "arrow":
-      return "polygon(0% 34%, 60% 34%, 60% 6%, 100% 50%, 60% 94%, 60% 66%, 0% 66%)";
-    default:
-      return undefined;
-  }
+  const points = SHAPE_POINTS[shape];
+  return points && `polygon(${points.map(([x, y]) => `${x}% ${y}%`).join(", ")})`;
 }
 
 export function shapeRadius(shape: ShapeKind, w: number, h: number, radius: number): number {
-  if (shape === "ellipse") return 9999;
-  if (shape === "roundRect") return Math.max(0, Math.min(radius, Math.min(w, h) / 2));
-  if (shape === "rect") return Math.max(0, Math.min(radius, Math.min(w, h) / 2));
+  if (shape === "rect" || shape === "roundRect") return Math.max(0, Math.min(radius, Math.min(w, h) / 2));
   return 0;
 }
 
