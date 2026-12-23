@@ -56,18 +56,22 @@ export function InfoDialog({ kind, onClose }: { kind: InfoKind; onClose: () => v
 
           <h3>Hosting</h3>
           <p>
-            The public copy at{" "}
+            There are two public copies. The one at{" "}
+            <a href="https://presswork.studioos.dev/" target="_blank" rel="noopener noreferrer">
+              presswork.studioos.dev
+            </a>{" "}
+            is hosted by Cloudflare, and the one at{" "}
             <a href="https://toshon-jennings.github.io/presswork/" target="_blank" rel="noopener noreferrer">
               toshon-jennings.github.io/presswork
             </a>{" "}
-            is hosted by GitHub Pages. Like any web host, GitHub may record basic request data such as your IP
-            address, browser type, and the time of your visit in its server logs. The author of Presswork does not
-            receive or use that data. GitHub handles it under the{" "}
-            <a
-              href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            is hosted by GitHub Pages. Like any web host, Cloudflare and GitHub may record basic request data such as
+            your IP address, browser type, and the time of your visit. The author of Presswork does not use that data to
+            identify you. Cloudflare handles it under the{" "}
+            <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">
+              Cloudflare Privacy Policy
+            </a>{" "}
+            and GitHub under the{" "}
+            <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">
               GitHub Privacy Statement
             </a>
             . If you use a copy hosted somewhere else, that host's privacy policy applies.

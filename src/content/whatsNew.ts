@@ -16,6 +16,11 @@ export const WHATS_NEW_UPDATED = "23 December 2026";
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
     date: "23 December 2026",
+    title: "A new web address",
+    items: ["Presswork is now also at presswork.studioos.dev. Recent projects are saved separately for each address."],
+  },
+  {
+    date: "23 December 2026",
     title: "Outlines and bold text show correctly",
     items: [
       "Shapes with an outline and no fill now show only the outline. Before, they showed as solid blocks.",
