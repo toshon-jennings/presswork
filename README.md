@@ -42,6 +42,14 @@ No install. No account. No upload.
 - **Working comfortably** — undo/redo, an inspector for exact values, drag-and-drop opening, starter templates, recent projects on the start screen, an autosaved draft you can resume, and a light or dark interface that follows your system setting. The theme only changes the interface: pages, pictures and their colours are untouched.
 - **Output** — PDF for all pages or selected pages (with optional bleed and crop marks), PNG for the current page, and the editable `.presswork` format with images embedded. Save writes back to the same file where the browser allows it.
 
+## The desktop
+
+Presswork opens as a window on a late-90s-style desktop, with a taskbar and a Start menu. Maximize the window to use the whole screen above the taskbar; on small screens it does that by itself. The Start menu also holds:
+
+- **Print Shop '97** — three period publications you can open and edit.
+- **Typesetter** — catch falling type to set a headline before the press rolls. The result opens as an editable front page.
+- **Shut Down…** — safe to try.
+
 ## Import fidelity
 
 What happens to a real Publisher file today:
@@ -134,6 +142,7 @@ The editor, PNG export and PDF export share one text-layout and metrics module (
 | `src/export/` | PDF and PNG exporters |
 | `src/model/` | Document model, rich-text parsing and font mapping |
 | `src/components/` | Start screen, ribbon, canvas, pages, inspector, dialogs |
+| `src/components/desktop/` | Desktop, windows, taskbar, Start menu and its extras |
 | `src/state/` | Editor state, history, autosave and recent projects |
 | `src/lib/` | File limits, image compression, save in place, theme boot |
 | `public/` | Icons, manifest, self-hosted fonts, privacy and What's new pages |

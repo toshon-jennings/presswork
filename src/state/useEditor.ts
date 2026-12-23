@@ -420,8 +420,9 @@ export function useEditor(): EditorApi {
   const fitZoom = useCallback((viewportW?: number, viewportH?: number) => {
     const d = docRef.current;
     if (!d) return;
-    const w = (viewportW ?? window.innerWidth - 560) - 80;
-    const h = (viewportH ?? window.innerHeight - 260) - 60;
+    const frame = document.querySelector(".presswork-window .os-window-body");
+    const w = (viewportW ?? (frame?.clientWidth || window.innerWidth) - 560) - 80;
+    const h = (viewportH ?? (frame?.clientHeight || window.innerHeight) - 260) - 60;
     const z = Math.min(w / d.pageW, h / d.pageH);
     setZoomState(Math.max(0.2, Math.min(2, Math.round(z * 100) / 100)));
   }, []);

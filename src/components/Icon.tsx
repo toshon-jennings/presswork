@@ -54,7 +54,10 @@ export type IconName =
   | "layers"
   | "search"
   | "sun"
-  | "moon";
+  | "moon"
+  | "minimize"
+  | "maximize"
+  | "power";
 
 interface Props extends SVGProps<SVGSVGElement> {
   name: IconName;
@@ -271,6 +274,9 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="M9 12h4a2 2 0 0 1 0 4H9v-4zm0 0V9h3a1.5 1.5 0 0 1 0 3H9" />
     </>
   ),
+  minimize: <path d="M5 19h14" />,
+  maximize: <path d="M4 5h16v15H4zM4 8h16" />,
+  power: <path d="M12 3v9M7 6a8 8 0 1 0 10 0" />,
   layers: <path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5" />,
   search: (
     <>

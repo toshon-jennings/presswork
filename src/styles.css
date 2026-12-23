@@ -2330,7 +2330,7 @@ button:disabled {
 .modal {
   width: min(92vw, 560px);
   max-width: 100%;
-  max-height: min(88vh, 820px);
+  max-height: min(100%, 820px);
   background: var(--surface);
   border-radius: 2px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.34);
@@ -3492,71 +3492,6 @@ p.report-hint {
 /* ------------------------------------------------------------------ */
 /* Installed app window (Window Controls Overlay)                      */
 /* ------------------------------------------------------------------ */
-
-/* In an installed window the OS title bar is gone and the page fills its
-   place. The header becomes the title bar: its surface runs full width behind
-   the window controls (painted in theme-color, kept equal to --surface), while
-   its content stays inside the title bar area the browser reports. */
-@media (display-mode: window-controls-overlay) {
-  .start-header {
-    position: sticky;
-    top: env(titlebar-area-y, 0px);
-    z-index: 10;
-    height: env(titlebar-area-height, 32px);
-    padding-left: calc(env(titlebar-area-x, 0px) + 12px);
-    padding-right: max(12px, calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)));
-    -webkit-app-region: drag;
-    app-region: drag;
-    user-select: none;
-  }
-
-  .titlebar {
-    height: env(titlebar-area-height, 32px);
-    padding-left: calc(env(titlebar-area-x, 0px) + 10px);
-    padding-right: max(10px, calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)));
-    -webkit-app-region: drag;
-    app-region: drag;
-    user-select: none;
-  }
-
-  .start-header :is(button, input, select, textarea, a, summary, [tabindex], [role="button"]),
-  .titlebar :is(button, input, select, textarea, a, summary, [tabindex], [role="button"]) {
-    -webkit-app-region: no-drag;
-    app-region: no-drag;
-  }
-
-  /* Keep the brand mark and icon buttons clear of the shorter title bar. */
-  .start-header .brand-mark,
-  .titlebar .brand-mark {
-    width: 26px;
-    height: 26px;
-  }
-
-  .start-header .tb-icon,
-  .titlebar .tb-icon {
-    width: 26px;
-    height: 26px;
-  }
-
-  /* The document name and page size share one line in the shorter bar. */
-  .titlebar-doc {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .titlebar-doc input {
-    flex: 0 1 360px;
-    width: auto;
-    min-width: 0;
-    user-select: text;
-    -webkit-user-select: text;
-  }
-
-  .start-rail {
-    top: calc(env(titlebar-area-height, 32px) + 22px);
-  }
-}
 
 /* Import badges sit above the page like sticky notes and are never saved. */
 .import-badge {

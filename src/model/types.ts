@@ -227,6 +227,7 @@ export const FONT_CHOICES = [
   { name: "Source Serif 4", stack: "'Source Serif 4', Georgia, serif" },
   { name: "Archivo Black", stack: "'Archivo Black', Impact, sans-serif" },
   { name: "Impact", stack: "Impact, 'Arial Black', sans-serif" },
+  { name: "Comic Sans MS", stack: "'Comic Sans MS', 'Comic Sans', 'Chalkboard SE', cursive" },
   { name: "Courier New", stack: "'Courier New', Courier, monospace" },
   { name: "Space Mono", stack: "'Space Mono', 'Courier New', monospace" },
 ];

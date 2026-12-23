@@ -11,9 +11,19 @@ export interface WhatsNewEntry {
   items: string[];
 }
 
-export const WHATS_NEW_UPDATED = "17 December 2026";
+export const WHATS_NEW_UPDATED = "23 December 2026";
 
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
+  {
+    date: "23 December 2026",
+    title: "A desktop with a Start menu",
+    items: [
+      "Presswork now opens as a window on a desktop, with a taskbar and a Start menu. Move, minimize, maximize, or close the window. On small screens it fills the space above the taskbar.",
+      "Print Shop '97 in the Start menu has three old-style publications: a garage sale flyer, a lost cat poster, and a certificate. Open one and edit it.",
+      "Typesetter in the Start menu is a small game. Catch the falling letters to set a headline before the press rolls, then open the front page in Presswork.",
+      "Shut Down is in the Start menu too. It is safe to try, and your publication stays as you left it.",
+    ],
+  },
   {
     date: "17 December 2026",
     title: "Closer Publisher imports and publishing helpers",

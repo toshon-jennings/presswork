@@ -16,6 +16,7 @@ import { StatusBar } from "./components/StatusBar";
 import { StartScreen } from "./components/StartScreen";
 import { ExportPdfDialog, ImportReportDialog, PageSetupDialog, type PdfExportChoice } from "./components/Dialogs";
 import { Icon } from "./components/Icon";
+import { Desktop } from "./components/desktop/Desktop";
 
 type ModalState =
   | { kind: "pageSetup" }
@@ -189,15 +190,24 @@ export default function App() {
     setTab("home");
   }, [api, confirmLeave]);
 
-  const closePublication = useCallback(() => {
-    if (!confirmLeave()) return;
+  const closePublication = useCallback((): boolean => {
+    if (!confirmLeave()) return false;
     saver.current.reset();
     setImportInfo(null);
     api.setDoc(null);
     setTab("home");
+    return true;
   }, [api, confirmLeave]);
 
-    const save = useCallback(async () => {
+  const openFromDesktop = (doc: ReturnType<typeof createDoc>, pristine: boolean): boolean => {
+    if (!confirmLeave()) return false;
+    setImportInfo(null);
+    startTemplate(doc);
+    if (pristine) api.markSaved();
+    return true;
+  };
+
+  const save = useCallback(async () => {
     const doc = api.doc;
     if (!doc) return;
     const name = safeFilename(doc.title, "presswork");
@@ -264,6 +274,8 @@ export default function App() {
       const key = event.key.toLowerCase();
 
       if (document.querySelector(".modal-backdrop")) return;
+      // Another window, the Start menu or Shut Down has the keyboard.
+      if (!document.querySelector(".presswork-window.is-active")) return;
 
       if (mod && key === "s") {
         event.preventDefault();
@@ -384,7 +396,12 @@ export default function App() {
     ) : null;
 
   return (
-    <>
+    <Desktop
+      docTitle={api.doc?.title ?? null}
+      onOpenDoc={openFromDesktop}
+      onOpenFiles={(files) => confirmLeave() && void loadFiles(files)}
+      onClosePresswork={closePublication}
+    >
       {api.doc ? (
         <div className="app">
           <Ribbon
@@ -469,6 +486,6 @@ export default function App() {
           if (files.length) void loadFiles(files);
         }}
       />
-    </>
+    </Desktop>
   );
 }
