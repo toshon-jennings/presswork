@@ -1,6 +1,6 @@
 {
   // Static build served at presswork.studioos.dev; public/_headers applies here too.
-  // Deploy: bun run build, then bunx wrangler@4 deploy
+  // .github/workflows/deploy.yml deploys this on each push to main.
   "name": "presswork",
   "compatibility_date": "2026-12-23",
   "assets": { "directory": "./dist" },

@@ -102,15 +102,7 @@ The app is a static bundle, so any static host works.
 
 **GitHub Pages** — already configured. Push to `main`; `.github/workflows/deploy.yml` builds with Bun and publishes `dist/`. The live site is <https://toshon-jennings.github.io/presswork/>.
 
-**Cloudflare** — <https://presswork.studioos.dev> is a Workers static-assets site configured in `wrangler.jsonc`. It does not update on push; build and deploy it yourself:
-
-```bash
-bun run build
-```
-
-```bash
-bunx wrangler@4 deploy
-```
+**Cloudflare** — <https://presswork.studioos.dev> is a Workers static-assets site configured in `wrangler.jsonc`. The same workflow deploys it on each push to `main`, using the `CLOUDFLARE_API_TOKEN` repository secret.
 
 Asset URLs are relative (`base: "./"`), so the same build works at a domain root or under a repository subpath.
 
