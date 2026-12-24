@@ -7,6 +7,7 @@ import { PrintShop } from "./PrintShop";
 import { ShutDown } from "./ShutDown";
 import { Taskbar } from "./Taskbar";
 import { Typesetter } from "./Typesetter";
+import { Wallpaper } from "./Wallpaper";
 import { Window } from "./Window";
 import "./desktop.css";
 
@@ -90,6 +91,7 @@ export function Desktop({ doc, pageIndex, onOpenDoc, onOpenFiles, onClosePresswo
             onOpenFiles(e.dataTransfer.files);
           }}
         >
+          <Wallpaper />
           <button type="button" className="desktop-icon" onClick={() => show("presswork")}>
             <span className="desktop-icon-mark">
               <Icon name="logo" size={28} />
@@ -127,6 +129,10 @@ export function Desktop({ doc, pageIndex, onOpenDoc, onOpenFiles, onClosePresswo
           onMenu={setMenuOpen}
           onTask={(id) => (active === id ? minimize(id) : show(id))}
           onLaunch={show}
+          onShowDesktop={() => {
+            setMenuOpen(false);
+            setMinimized(front ? open : []);
+          }}
           onShutDown={() => {
             setMenuOpen(false);
             setOff(true);

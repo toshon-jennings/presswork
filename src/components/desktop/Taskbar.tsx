@@ -10,6 +10,7 @@ interface TaskbarProps {
   onMenu: (open: boolean) => void;
   onTask: (id: AppId) => void;
   onLaunch: (id: AppId) => void;
+  onShowDesktop: () => void;
   onShutDown: () => void;
 }
 
@@ -29,7 +30,7 @@ function Clock() {
   );
 }
 
-export function Taskbar({ open, titles, active, menuOpen, onMenu, onTask, onLaunch, onShutDown }: TaskbarProps) {
+export function Taskbar({ open, titles, active, menuOpen, onMenu, onTask, onLaunch, onShowDesktop, onShutDown }: TaskbarProps) {
   const menu = useRef<HTMLDivElement>(null);
   const start = useRef<HTMLButtonElement>(null);
 
@@ -113,6 +114,7 @@ export function Taskbar({ open, titles, active, menuOpen, onMenu, onTask, onLaun
         ← StudioOS
       </a>
       <Clock />
+      <button type="button" className="show-desktop" aria-label="Show desktop" title="Show desktop" onClick={onShowDesktop} />
     </footer>
   );
 }

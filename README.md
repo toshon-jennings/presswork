@@ -44,7 +44,7 @@ No install. No account. No upload.
 
 ## The desktop
 
-Presswork opens as a window on a Windows-like desktop, with a taskbar and a Start menu. Maximize the window to use the whole screen above the taskbar; on small screens it does that by itself. The Start menu also holds:
+Presswork opens as a window on a Windows-like desktop, with a taskbar and a Start menu. Maximize the window to use the whole screen above the taskbar; on small screens it does that by itself. The wallpaper is a landscape drawn live as a four-colour halftone, and its light follows your clock; **Show desktop** at the end of the taskbar reveals it. The Start menu also holds:
 
 - **Press Check** — splits the current page into cyan, magenta, yellow and black plates and prints them out of register. Line them up under a halftone loupe, then save the print.
 - **Print Shop '97** — three period publications you can open and edit.

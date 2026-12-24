@@ -16,6 +16,14 @@ export const WHATS_NEW_UPDATED = "24 December 2026";
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
     date: "24 December 2026",
+    title: "A view from the print shop",
+    items: [
+      "The desktop background is now a landscape printed in halftone dots. It follows your clock from sunrise to moonlight, and the inks slip out of line when you move the pointer over it.",
+      "A Show desktop button at the right end of the taskbar hides every window. Click it again to bring them back.",
+    ],
+  },
+  {
+    date: "24 December 2026",
     title: "Press Check and a newer desktop",
     items: [
       "Press Check in the Start menu prints your page in four inks, slightly out of line. Move the plates until they match, check the dots with a loupe, then approve the sheet. You can save the print as a PNG, misprint included.",

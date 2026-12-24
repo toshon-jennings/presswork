@@ -1,10 +1,7 @@
-/* The desktop is a print shop bench: a green cutting mat for wallpaper,
+/* The desktop is a print shop: a halftone landscape for wallpaper (Wallpaper.tsx),
    flat ink-dark chrome, Presswork rust for the accent. */
 
 .desktop {
-  --mat: #2c6157;
-  --mat-line: rgba(214, 235, 222, 0.06);
-  --mat-line-strong: rgba(214, 235, 222, 0.14);
   /* The desktop looks the same in both themes; only window title bars and
      Presswork itself change. */
   --bar: #26231d;
@@ -29,12 +26,15 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background:
-    linear-gradient(var(--mat-line-strong) 1px, transparent 1px) 0 0 / 100px 100px,
-    linear-gradient(90deg, var(--mat-line-strong) 1px, transparent 1px) 0 0 / 100px 100px,
-    linear-gradient(var(--mat-line) 1px, transparent 1px) 0 0 / 20px 20px,
-    linear-gradient(90deg, var(--mat-line) 1px, transparent 1px) 0 0 / 20px 20px,
-    radial-gradient(120% 120% at 25% 0%, #3b786b, var(--mat) 45%, #1c443d);
+  /* Shows only where the halftone wallpaper cannot be drawn. */
+  background: linear-gradient(#40a4ce, #faecc4 55%, #28744e 55%);
+}
+
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .desktop-icon {
@@ -48,15 +48,15 @@
   align-items: center;
   gap: 7px;
   border: 1px solid transparent;
-  background: none;
-  color: #fff;
+  /* A solid plate, so the label stays readable over the dots. */
+  background: var(--bar);
+  color: var(--bar-ink);
   font: 13px var(--shell-font);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 
 .desktop-icon:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.2);
+  background: var(--bar-hover);
+  border-color: var(--bar-line);
 }
 
 .desktop-icon-mark {
@@ -284,6 +284,13 @@
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.taskbar .show-desktop {
+  flex: none;
+  width: 12px;
+  padding: 0;
+  border-left: 1px solid var(--bar-line);
 }
 
 .start-menu {
@@ -703,10 +710,6 @@
   background: linear-gradient(#c9cecf, #a3aaad);
   color: #1d2123;
   font: 30px/1 "Archivo Black", Impact, sans-serif;
-}
-
-.sort > span {
-  scale: -1 1;
 }
 
 .typesetter-case .sort {

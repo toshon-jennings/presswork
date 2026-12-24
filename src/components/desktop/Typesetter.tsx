@@ -157,7 +157,7 @@ export function Typesetter({ active, onPrint }: { active: boolean; onPrint: (doc
         {game.phase === "ready" && (
           <div className="typesetter-card">
             <h2>The front page needs a headline</h2>
-            <p>Catch the falling letters in order. Click them, tap them or type them. Real type is cut backwards, so these are too.</p>
+            <p>Catch the falling letters in order. Click them, tap them or type them.</p>
             <button type="button" className="primary-button" onClick={() => dispatch({ type: "start", story: game.story })}>
               Start setting
             </button>
