@@ -728,12 +728,16 @@ export function useEditor(): EditorApi {
   useEffect(() => {
     if (!docForSave) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
+    const save = () => {
       const now = Date.now();
       recordDraftSave(storeDraft(docForSave, now, activeRecentId.current), now);
       rememberRecent(docForSave, { savedAt: now, replaceId: null });
-    }, 700);
+    };
+    saveTimer.current = window.setTimeout(save, 700);
+    // Leaving the page, such as by the StudioOS link, must not drop the last edit.
+    window.addEventListener("pagehide", save);
     return () => {
+      window.removeEventListener("pagehide", save);
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
   }, [docForSave, rememberRecent, recordDraftSave]);

@@ -16,6 +16,11 @@ export const WHATS_NEW_UPDATED = "23 December 2026";
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
     date: "23 December 2026",
+    title: "A way back to StudioOS",
+    items: ["The taskbar now has a link back to StudioOS. Presswork saves your draft as the page closes."],
+  },
+  {
+    date: "23 December 2026",
     title: "A new web address",
     items: ["Presswork is now also at presswork.studioos.dev. Recent projects are saved separately for each address."],
   },

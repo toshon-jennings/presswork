@@ -232,6 +232,20 @@
   font-weight: 700;
 }
 
+.taskbar-studio {
+  display: grid;
+  place-items: center;
+  padding: 0 10px;
+  color: var(--shell-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.taskbar-studio:focus-visible {
+  outline: 2px solid var(--shell-ink);
+  outline-offset: -4px;
+}
+
 .taskbar-clock {
   display: grid;
   place-items: center;

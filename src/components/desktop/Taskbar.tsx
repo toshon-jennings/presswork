@@ -100,6 +100,9 @@ export function Taskbar({ open, titles, active, menuOpen, onMenu, onTask, onLaun
           </button>
         ))}
       </div>
+      <a className="taskbar-studio os-bevel" href="https://studioos.dev">
+        ← StudioOS
+      </a>
       <Clock />
     </footer>
   );
