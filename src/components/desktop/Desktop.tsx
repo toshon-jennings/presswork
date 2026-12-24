@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { PRINT_SHOP } from "../../model/printShop";
 import type { Doc } from "../../model/types";
 import { Icon } from "../Icon";
+import { PressCheck } from "./PressCheck";
 import { PrintShop } from "./PrintShop";
 import { ShutDown } from "./ShutDown";
 import { Taskbar } from "./Taskbar";
@@ -8,10 +10,11 @@ import { Typesetter } from "./Typesetter";
 import { Window } from "./Window";
 import "./desktop.css";
 
-export type AppId = "presswork" | "printshop" | "typesetter";
+export type AppId = "presswork" | "printshop" | "typesetter" | "presscheck";
 
 interface DesktopProps {
-  docTitle: string | null;
+  doc: Doc | null;
+  pageIndex: number;
   /** Returns false when the person decides to keep what they have open. */
   onOpenDoc: (doc: Doc, pristine: boolean) => boolean;
   onOpenFiles: (files: FileList) => void;
@@ -19,7 +22,10 @@ interface DesktopProps {
   children: ReactNode;
 }
 
-export function Desktop({ docTitle, onOpenDoc, onOpenFiles, onClosePresswork, children }: DesktopProps) {
+export function Desktop({ doc, pageIndex, onOpenDoc, onOpenFiles, onClosePresswork, children }: DesktopProps) {
+  const docTitle = doc?.title ?? null;
+  // With nothing open, the press runs the garage sale flyer.
+  const flyer = useMemo(() => PRINT_SHOP[0].build(), []);
   // `open` keeps taskbar order; `stack` runs back to front.
   const [open, setOpen] = useState<AppId[]>(["presswork"]);
   const [stack, setStack] = useState<AppId[]>(["presswork"]);
@@ -34,6 +40,7 @@ export function Desktop({ docTitle, onOpenDoc, onOpenFiles, onClosePresswork, ch
     presswork: docTitle ? `${docTitle} - Presswork` : "Presswork",
     printshop: "Print Shop '97",
     typesetter: "Typesetter",
+    presscheck: `Press Check - ${doc ? `${docTitle}, page ${pageIndex + 1}` : flyer.title}`,
   };
 
   const show = (id: AppId) => {
@@ -103,6 +110,11 @@ export function Desktop({ docTitle, onOpenDoc, onOpenFiles, onClosePresswork, ch
           {open.includes("typesetter") && (
             <Window className="typesetter-window" {...frame("typesetter")}>
               <Typesetter active={active === "typesetter"} onPrint={(doc) => openDoc(doc, false)} />
+            </Window>
+          )}
+          {open.includes("presscheck") && (
+            <Window className="presscheck-window" resizable {...frame("presscheck")}>
+              <PressCheck doc={doc ?? flyer} pageIndex={doc ? pageIndex : 0} active={active === "presscheck"} />
             </Window>
           )}
         </div>

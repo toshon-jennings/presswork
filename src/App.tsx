@@ -397,7 +397,8 @@ export default function App() {
 
   return (
     <Desktop
-      docTitle={api.doc?.title ?? null}
+      doc={api.doc}
+      pageIndex={api.pageIndex}
       onOpenDoc={openFromDesktop}
       onOpenFiles={(files) => confirmLeave() && void loadFiles(files)}
       onClosePresswork={closePublication}

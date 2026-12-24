@@ -13,7 +13,7 @@ interface TaskbarProps {
   onShutDown: () => void;
 }
 
-const ICONS: Record<AppId, IconName> = { presswork: "logo", printshop: "folder", typesetter: "text" };
+const ICONS: Record<AppId, IconName> = { presswork: "logo", printshop: "folder", typesetter: "text", presscheck: "register" };
 
 function Clock() {
   const [now, setNow] = useState(() => new Date());
@@ -23,7 +23,8 @@ function Clock() {
   }, []);
   return (
     <time className="taskbar-clock" title={now.toLocaleDateString([], { dateStyle: "full" })}>
-      {now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+      <span>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+      <span>{now.toLocaleDateString()}</span>
     </time>
   );
 }
@@ -62,9 +63,6 @@ export function Taskbar({ open, titles, active, menuOpen, onMenu, onTask, onLaun
     <footer className="taskbar">
       {menuOpen && (
         <div ref={menu} className="start-menu" role="menu" aria-label="Start" onKeyDown={onMenuKey}>
-          <span className="start-menu-spine" aria-hidden="true">
-            Presswork
-          </span>
           <div className="start-menu-items">
             {item(ICONS.presswork, "Presswork", () => onLaunch("presswork"))}
             {item(ICONS.printshop, "Print Shop '97", () => onLaunch("printshop"))}
@@ -72,24 +70,35 @@ export function Taskbar({ open, titles, active, menuOpen, onMenu, onTask, onLaun
             <hr />
             {item("power", "Shut Down…", onShutDown)}
           </div>
+          <button type="button" role="menuitem" className="start-tile" onClick={() => onLaunch("presscheck")}>
+            <span className="start-tile-mark" aria-hidden="true">
+              {["y", "m", "c", "k"].map((ink) => (
+                <Icon key={ink} name="register" size={84} strokeWidth={1.3} className={`plate-${ink}`} />
+              ))}
+            </span>
+            <strong>Press Check</strong>
+            <span>Line up the four inks on your page</span>
+          </button>
         </div>
       )}
       <button
         ref={start}
         type="button"
-        className={`start-button os-bevel ${menuOpen ? "is-pressed" : ""}`}
+        className={`start-button ${menuOpen ? "is-pressed" : ""}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
+        aria-label="Start"
+        title="Start"
         onClick={() => onMenu(!menuOpen)}
       >
-        <Icon name="logo" size={18} strokeWidth={2} /> Start
+        <Icon name="logo" size={26} strokeWidth={1.8} />
       </button>
       <div className="taskbar-tasks">
         {open.map((id) => (
           <button
             key={id}
             type="button"
-            className={`task-button os-bevel ${active === id ? "is-pressed" : ""}`}
+            className={`task-button ${active === id ? "is-pressed" : ""}`}
             aria-pressed={active === id}
             aria-label={titles[id]}
             title={titles[id]}
@@ -100,7 +109,7 @@ export function Taskbar({ open, titles, active, menuOpen, onMenu, onTask, onLaun
           </button>
         ))}
       </div>
-      <a className="taskbar-studio os-bevel" href="https://studioos.dev">
+      <a className="taskbar-studio" href="https://studioos.dev">
         ← StudioOS
       </a>
       <Clock />

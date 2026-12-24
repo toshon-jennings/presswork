@@ -11,9 +11,17 @@ export interface WhatsNewEntry {
   items: string[];
 }
 
-export const WHATS_NEW_UPDATED = "23 December 2026";
+export const WHATS_NEW_UPDATED = "24 December 2026";
 
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
+  {
+    date: "24 December 2026",
+    title: "Press Check and a newer desktop",
+    items: [
+      "Press Check in the Start menu prints your page in four inks, slightly out of line. Move the plates until they match, check the dots with a loupe, then approve the sheet. You can save the print as a PNG, misprint included.",
+      "The desktop has a newer look: flat title bars, a dark taskbar with the date, and a Start menu with a tile for Press Check.",
+    ],
+  },
   {
     date: "23 December 2026",
     title: "A way back to StudioOS",

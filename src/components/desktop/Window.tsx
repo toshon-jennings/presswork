@@ -54,16 +54,16 @@ export function Window({ title, className, z, active, minimized, resizable = fal
         onPointerCancel={() => (drag.current = null)}
       >
         <span className="os-title">{title}</span>
-        <button type="button" className="os-bevel" title="Minimize" aria-label={`Minimize ${title}`} onClick={onMinimize}>
-          <Icon name="minimize" size={13} strokeWidth={2.4} />
+        <button type="button" title="Minimize" aria-label={`Minimize ${title}`} onClick={onMinimize}>
+          <Icon name="minimize" size={15} strokeWidth={1.7} />
         </button>
         {resizable && (
-          <button type="button" className="os-bevel" title={maximized ? "Restore" : "Maximize"} aria-label={`${maximized ? "Restore" : "Maximize"} ${title}`} onClick={() => setMaximized((m) => !m)}>
-            <Icon name={maximized ? "duplicate" : "maximize"} size={13} strokeWidth={2.4} />
+          <button type="button" title={maximized ? "Restore" : "Maximize"} aria-label={`${maximized ? "Restore" : "Maximize"} ${title}`} onClick={() => setMaximized((m) => !m)}>
+            <Icon name={maximized ? "duplicate" : "maximize"} size={15} strokeWidth={1.7} />
           </button>
         )}
-        <button type="button" className="os-bevel" title="Close" aria-label={`Close ${title}`} onClick={onClose}>
-          <Icon name="close" size={13} strokeWidth={2.4} />
+        <button type="button" className="os-close" title="Close" aria-label={`Close ${title}`} onClick={onClose}>
+          <Icon name="close" size={15} strokeWidth={1.7} />
         </button>
       </header>
       <div className="os-window-body">{children}</div>

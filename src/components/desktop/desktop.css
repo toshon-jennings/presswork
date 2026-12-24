@@ -1,20 +1,22 @@
 /* The desktop is a print shop bench: a green cutting mat for wallpaper,
-   beige office-machine plastic for the chrome, Presswork rust for the accent. */
+   flat ink-dark chrome, Presswork rust for the accent. */
 
 .desktop {
   --mat: #2c6157;
-  --mat-line: rgba(214, 235, 222, 0.13);
-  --mat-line-strong: rgba(214, 235, 222, 0.26);
-  --plastic: #ddd3c1;
-  --plastic-light: #fbf6ea;
-  --plastic-dark: #8f836e;
-  /* The desktop looks the same in both themes; only Presswork itself changes. */
+  --mat-line: rgba(214, 235, 222, 0.06);
+  --mat-line-strong: rgba(214, 235, 222, 0.14);
+  /* The desktop looks the same in both themes; only window title bars and
+     Presswork itself change. */
+  --bar: #26231d;
+  --bar-hover: #3a362e;
+  --bar-line: #4a453b;
+  --bar-ink: #f4eee2;
   --shell-ink: #24211b;
   --shell-accent: #c2571f;
   --shell-accent-deep: #a34515;
   --shell-accent-soft: #faeade;
   color: var(--shell-ink);
-  --shell-font: Tahoma, "Segoe UI", system-ui, sans-serif;
+  --shell-font: "Segoe UI", system-ui, sans-serif;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -32,27 +34,29 @@
     linear-gradient(90deg, var(--mat-line-strong) 1px, transparent 1px) 0 0 / 100px 100px,
     linear-gradient(var(--mat-line) 1px, transparent 1px) 0 0 / 20px 20px,
     linear-gradient(90deg, var(--mat-line) 1px, transparent 1px) 0 0 / 20px 20px,
-    var(--mat);
+    radial-gradient(120% 120% at 25% 0%, #3b786b, var(--mat) 45%, #1c443d);
 }
 
 .desktop-icon {
   position: absolute;
-  top: 28px;
-  left: 28px;
+  top: 24px;
+  left: 24px;
   width: 92px;
   padding: 8px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  border: 0;
+  border: 1px solid transparent;
   background: none;
   color: #fff;
   font: 13px var(--shell-font);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 
 .desktop-icon:hover {
-  background: rgba(0, 0, 0, 0.16);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .desktop-icon-mark {
@@ -62,32 +66,19 @@
   height: 48px;
   background: var(--shell-accent);
   color: #fff7e9;
-}
-
-.os-bevel {
-  background: var(--plastic);
-  border: 1px solid;
-  border-color: var(--plastic-light) var(--plastic-dark) var(--plastic-dark) var(--plastic-light);
-  border-radius: 0;
-  color: var(--shell-ink);
-}
-
-.os-bevel:active,
-.os-bevel.is-pressed {
-  border-color: var(--plastic-dark) var(--plastic-light) var(--plastic-light) var(--plastic-dark);
-  background: #ebe3d4;
+  box-shadow: 0 2px 6px rgba(8, 26, 22, 0.35);
 }
 
 .desktop-area > .desktop-icon:focus-visible,
-.os-window .os-bevel:focus-visible,
-.taskbar button:focus-visible,
-.printshop button:focus-visible {
-  outline: 2px solid var(--shell-ink);
-  outline-offset: -4px;
+.taskbar :is(a, button):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
 }
 
-.desktop-area > .desktop-icon:focus-visible {
-  outline-color: #fff;
+.os-titlebar button:focus-visible,
+.printshop button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
 }
 
 /* Windows ------------------------------------------------------------ */
@@ -96,11 +87,20 @@
   position: absolute;
   display: flex;
   flex-direction: column;
-  padding: 3px;
-  background: var(--plastic);
-  border: 1px solid;
-  border-color: var(--plastic-light) #4c4436 #4c4436 var(--plastic-light);
-  box-shadow: 0 10px 30px rgba(8, 26, 22, 0.38);
+  border: 1px solid #6f7d76;
+  box-shadow: 0 6px 18px rgba(8, 26, 22, 0.28);
+  animation: window-in 0.14s ease-out;
+}
+
+.os-window.is-active {
+  border-color: var(--shell-accent);
+  box-shadow: 0 18px 46px rgba(8, 26, 22, 0.46);
+}
+
+@keyframes window-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .presswork-window {
@@ -120,44 +120,65 @@
   height: min(620px, 88%);
 }
 
+.presscheck-window {
+  top: 4%;
+  left: max(12px, calc(50% - 450px));
+  width: min(900px, calc(100% - 24px));
+  height: 91%;
+}
+
 .os-window.is-maximized {
   inset: 0;
-  padding: 0;
+  width: auto;
+  height: auto;
   border: 0;
 }
 
 .os-titlebar {
   flex: none;
-  height: 28px;
+  height: 32px;
   display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 3px 0 9px;
-  background: #857a69;
-  color: #fff;
-  font: 700 13px var(--shell-font);
+  align-items: stretch;
+  padding-left: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: 13px var(--shell-font);
   user-select: none;
   touch-action: none;
 }
 
 .is-active > .os-titlebar {
-  background: var(--shell-ink);
+  background: var(--surface-raised);
+  color: var(--ink);
 }
 
 .os-title {
   flex: 1;
   min-width: 0;
+  align-self: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .os-titlebar button {
-  width: 24px;
-  height: 21px;
+  width: 46px;
   padding: 0;
   display: grid;
   place-items: center;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.os-titlebar button:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+
+.os-titlebar .os-close:hover {
+  background: #c42b1c;
+  color: #fff;
 }
 
 /* Layout containment keeps the app's fixed overlays inside its window. */
@@ -179,43 +200,56 @@
 .taskbar {
   flex: none;
   position: relative;
-  height: 40px;
+  height: 44px;
   display: flex;
   align-items: stretch;
-  gap: 6px;
-  padding: 4px;
-  background: var(--plastic);
-  border-top: 1px solid var(--plastic-light);
+  background: var(--bar);
+  color: var(--bar-ink);
   font: 13px var(--shell-font);
   user-select: none;
 }
 
-.start-button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 11px 0 8px;
-  font-weight: 700;
+.taskbar button,
+.taskbar-studio {
+  border: 0;
+  background: none;
+  color: inherit;
 }
 
-.start-button svg {
-  color: var(--shell-accent-deep);
+.taskbar button:hover,
+.taskbar-studio:hover {
+  background: var(--bar-hover);
+}
+
+.start-button {
+  flex: none;
+  width: 52px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.taskbar .start-button:hover,
+.taskbar .start-button.is-pressed {
+  background: var(--shell-accent);
 }
 
 .taskbar-tasks {
   flex: 1;
   min-width: 0;
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  padding: 0 4px;
 }
 
 .task-button {
-  flex: 0 1 220px;
+  flex: 0 1 200px;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 9px;
+  gap: 9px;
+  padding: 0 12px;
+  box-shadow: inset 0 -2px #8d8576;
 }
 
 .task-button svg {
@@ -228,30 +262,26 @@
   white-space: nowrap;
 }
 
-.task-button.is-pressed {
-  font-weight: 700;
+.taskbar .task-button.is-pressed {
+  background: var(--bar-line);
+  box-shadow: inset 0 -3px var(--shell-accent);
 }
 
 .taskbar-studio {
   display: grid;
   place-items: center;
-  padding: 0 10px;
-  color: var(--shell-ink);
+  padding: 0 14px;
   text-decoration: none;
   white-space: nowrap;
 }
 
-.taskbar-studio:focus-visible {
-  outline: 2px solid var(--shell-ink);
-  outline-offset: -4px;
-}
-
 .taskbar-clock {
   display: grid;
-  place-items: center;
-  padding: 0 12px;
-  border: 1px solid;
-  border-color: var(--plastic-dark) var(--plastic-light) var(--plastic-light) var(--plastic-dark);
+  align-content: center;
+  justify-items: end;
+  padding: 0 14px;
+  font-size: 12px;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -259,55 +289,300 @@
 .start-menu {
   position: absolute;
   z-index: 10;
-  left: 4px;
+  left: 0;
   bottom: 100%;
-  width: 248px;
   display: flex;
-  padding: 3px;
-  background: var(--plastic);
-  border: 1px solid;
-  border-color: var(--plastic-light) #4c4436 #4c4436 var(--plastic-light);
-  box-shadow: 0 6px 20px rgba(8, 26, 22, 0.35);
+  gap: 8px;
+  padding: 8px;
+  background: var(--bar);
+  box-shadow: 0 -4px 30px rgba(8, 26, 22, 0.45);
+  animation: start-in 0.16s ease-out;
 }
 
-.start-menu-spine {
-  writing-mode: vertical-rl;
-  rotate: 180deg;
-  padding: 10px 4px;
-  background: var(--shell-accent-deep);
-  color: #fff7e9;
-  font: 700 21px/1 var(--display-font);
+@keyframes start-in {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
 }
 
 .start-menu-items {
-  flex: 1;
+  width: 208px;
+  display: flex;
+  flex-direction: column;
 }
 
-.start-menu button {
+.start-menu-items button {
   width: 100%;
   height: 44px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   padding: 0 12px;
-  border: 0;
-  background: none;
   font-size: 14px;
   text-align: left;
 }
 
-.start-menu button:hover,
-.start-menu button:focus-visible {
-  background: var(--shell-ink);
-  color: #fff;
-  outline: none;
+.start-menu-items hr {
+  width: calc(100% - 24px);
+  margin: auto 12px 4px;
+  border: 0;
+  border-top: 1px solid var(--bar-line);
 }
 
-.start-menu hr {
-  margin: 3px 4px;
+/* The Press Check tile: a register mark whose four inks close up on hover. */
+.taskbar .start-menu .start-tile {
+  width: 196px;
+  padding: 16px 14px 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: #fffdf8;
+  color: var(--shell-ink);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.start-menu .start-tile:focus-visible {
+  outline-color: var(--shell-accent);
+}
+
+.start-tile strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.start-tile-mark {
+  position: relative;
+  isolation: isolate;
+  align-self: center;
+  width: 84px;
+  height: 84px;
+  margin-bottom: 12px;
+}
+
+.start-tile-mark svg {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: multiply;
+  transition: translate 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.start-tile-mark .plate-y {
+  color: #ffff00;
+  translate: 6px 5px;
+}
+
+.start-tile-mark .plate-m {
+  color: #ff00ff;
+  translate: -6px 3px;
+}
+
+.start-tile-mark .plate-c {
+  color: #00ffff;
+  translate: 3px -6px;
+}
+
+.start-tile-mark .plate-k {
+  color: var(--shell-ink);
+}
+
+.start-tile:is(:hover, :focus-visible) .start-tile-mark svg {
+  translate: 0 0;
+}
+
+/* Press Check --------------------------------------------------------- */
+
+.presscheck {
+  outline: none;
+  height: 100%;
+  display: flex;
+  background: var(--surface);
+  color: var(--ink);
+  font: 14px/1.45 var(--shell-font);
+}
+
+/* Grey surround, as in a print viewing booth. */
+.presscheck-bed {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: #8b8c8a;
+  container-type: size;
+}
+
+.presscheck-sheet {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: min(100cqw, 100cqh * var(--ratio));
+  background: #fff;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.35);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.presscheck-sheet canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: multiply;
+}
+
+/* One pass per ink, in printing order. */
+.presscheck-sheet.is-inked canvas {
+  animation: ink-pass 0.5s ease-in-out both;
+}
+
+.presscheck-sheet canvas:nth-of-type(2) {
+  animation-delay: 0.45s;
+}
+
+.presscheck-sheet canvas:nth-of-type(3) {
+  animation-delay: 0.9s;
+}
+
+.presscheck-sheet canvas:nth-of-type(4) {
+  animation-delay: 1.35s;
+}
+
+@keyframes ink-pass {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+.presscheck-spot {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  border: 2px solid var(--shell-accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.presscheck-stamp {
+  position: absolute;
+  right: 9%;
+  bottom: 12%;
+  padding: 6px 14px;
+  border: 3px solid;
+  color: var(--shell-accent-deep);
+  background: rgba(255, 253, 248, 0.86);
+  font: 24px/1.2 "Archivo Black", Impact, sans-serif;
+  rotate: -9deg;
+  pointer-events: none;
+  animation: stamp 0.18s ease-in both;
+}
+
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 1.7;
+  }
+}
+
+.presscheck-panel {
+  flex: none;
+  width: 248px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.presscheck-loupe {
+  flex: none;
+  width: 208px;
+  height: 208px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 5px var(--bar), 0 5px 14px 4px rgba(20, 16, 8, 0.28);
+  cursor: move;
+  touch-action: none;
+}
+
+.presscheck-loupe canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.presscheck-inks button {
+  width: 100%;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
   border: 0;
-  border-top: 1px solid var(--plastic-dark);
-  border-bottom: 1px solid var(--plastic-light);
+  background: none;
+  text-align: left;
+}
+
+.presscheck-inks button:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+
+.presscheck-inks button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--shell-accent);
+  font-weight: 600;
+}
+
+.presscheck-inks button:focus-visible {
+  outline: 2px solid var(--shell-accent);
+  outline-offset: -2px;
+}
+
+.presscheck-inks i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--shell-ink);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.presscheck-inks .ink-c i {
+  background: #00aeef;
+}
+
+.presscheck-inks .ink-m i {
+  background: #ec008c;
+}
+
+.presscheck-inks .ink-y i {
+  background: #ffe600;
+}
+
+.presscheck-inks small {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.presscheck-notes p {
+  margin: 0;
+}
+
+.presscheck-notes strong {
+  font-size: 18px;
+}
+
+.presscheck-actions {
+  margin-top: auto;
+  display: grid;
+  gap: 8px;
 }
 
 /* Print Shop '97 ------------------------------------------------------ */
@@ -524,7 +799,7 @@
   text-align: center;
   background: #0b0a08;
   color: #f1ece1;
-  font: 16px/1.5 Tahoma, "Segoe UI", system-ui, sans-serif;
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
   animation: shutdown-in 0.35s ease both;
 }
 
@@ -550,11 +825,9 @@
 
 .boot-bar {
   width: 210px;
-  height: 14px;
-  border: 1px solid #a89f8f;
-  background: repeating-linear-gradient(90deg, #ee8a4a 0 10px, #0b0a08 10px 13px) content-box;
-  padding: 2px;
-  animation: boot-fill 1.5s steps(14) both;
+  height: 3px;
+  background: #ee8a4a;
+  animation: boot-fill 1.5s ease-in-out both;
 }
 
 @keyframes shutdown-in {
@@ -577,7 +850,6 @@
 @media (max-width: 780px), (max-height: 620px) {
   .presswork-window {
     inset: 0;
-    padding: 0;
     border: 0;
     translate: none !important;
   }
@@ -587,6 +859,37 @@
 }
 
 @media (max-width: 780px) {
+  .presscheck-window {
+    top: 12px;
+    height: calc(100% - 24px);
+  }
+  .presscheck {
+    flex-direction: column;
+  }
+  .presscheck-bed {
+    padding: 12px;
+  }
+  .presscheck-panel {
+    width: auto;
+    display: grid;
+    grid-template-columns: 132px 1fr;
+    gap: 12px 16px;
+    padding: 14px;
+  }
+  .presscheck-loupe {
+    width: 132px;
+    height: 132px;
+  }
+  /* Keep the loupe at eight times size and crop it to the smaller lens. */
+  .presscheck-loupe canvas {
+    width: 208px;
+    height: 208px;
+    margin: -38px;
+  }
+  .presscheck-notes,
+  .presscheck-actions {
+    grid-column: 1 / -1;
+  }
   .task-button {
     flex: 0 1 44px;
     justify-content: center;
@@ -615,14 +918,30 @@
   }
 }
 
+@media (max-width: 440px) {
+  .start-menu {
+    flex-direction: column-reverse;
+  }
+  .taskbar .start-menu .start-tile {
+    width: 208px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .start-tile-mark svg {
+    transition: none;
+  }
   /* Sorts appear in place and wait to be picked instead of falling. */
   .typesetter-case .sort {
     animation: none;
     top: calc(var(--row) * 19% + 3%);
   }
   .shutdown,
-  .boot-bar {
+  .boot-bar,
+  .os-window,
+  .start-menu,
+  .presscheck-sheet.is-inked canvas,
+  .presscheck-stamp {
     animation: none;
   }
 }
