@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Presswork social artwork</title>
+<style>
+@font-face{font-family:Display;src:url(../public/fonts/PlayfairDisplay-Black.ttf)}
+@font-face{font-family:Inter;src:url(../public/fonts/Inter-Medium.ttf)}
+body{margin:0}canvas{display:block}
+</style>
+<canvas width="1280" height="640"></canvas>
+<script type="module">
+await Promise.all([document.fonts.load('136px Display'),document.fonts.load('42px Inter')])
+const c=document.querySelector('canvas').getContext('2d')
+const paper='#f6efdf', ink='#24221f', rust='#be471b'
+function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+function dot(x,y,r,color){c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill()}
+rect(0,0,1280,640,paper)
+for(const x of [50,1230]) for(const y of [50,590]){
+  c.strokeStyle=ink;c.lineWidth=1.5;c.beginPath();c.arc(x,y,10,0,7);c.stroke()
+  rect(x-17,y-1,34,2,ink);rect(x-1,y-17,2,34,ink)
+}
+for(const [i,color] of ['#008aab','#cc3557','#efbb24',ink].entries()) rect(91+i*31,137,31,20,color)
+c.fillStyle=ink;c.font='136px Display';c.letterSpacing='-5px'
+c.fillText('Presswork',84,308)
+c.letterSpacing='-1px';c.font='42px Inter'
+c.fillText('Open and edit Microsoft',90,406)
+c.fillText('Publisher files in your browser.',90,462)
+// A selected picture frame with a screened, two-ink landscape.
+c.save()
+c.beginPath();c.rect(815,118,370,404);c.clip()
+rect(815,118,370,404,'#f0dcb7')
+dot(1040,262,98,rust)
+for(let y=118;y<530;y+=5) for(let x=815;x<1190;x+=5)
+  dot(x+(y%10===3?2.5:0),y,0.35+(y-118)/240,paper)
+function ridge(color,points,spacing){
+  c.save();c.beginPath();c.moveTo(810,530)
+  for(const [x,y] of points)c.lineTo(x,y)
+  c.lineTo(1190,530);c.closePath();c.clip()
+  rect(810,118,380,412,color)
+  for(let y=120;y<530;y+=spacing)for(let x=810;x<1195;x+=spacing)
+    dot(x+(y/spacing%2?spacing/2:0),y,1.35,paper)
+  c.restore()
+}
+ridge('#bd7951',[[810,298],[884,254],[907,273],[926,268],[1046,356],[1190,260]],5)
+ridge(rust,[[810,320],[854,300],[980,376],[1108,289],[1137,300],[1190,254]],7)
+ridge(ink,[[810,345],[854,354],[942,395],[969,401],[1071,361],[1116,358],[1190,319]],10)
+c.restore()
+c.strokeStyle=ink;c.lineWidth=3;c.strokeRect(815,118,370,404)
+for(const x of [815,1000,1185])for(const y of [118,320,522]){
+  if(x===1000&&y===320)continue
+  rect(x-10,y-10,20,20,paper);c.strokeRect(x-10,y-10,20,20)
+}
+const pointer=new Path2D('M1100 432 L1100 526 L1124 503 L1146 549 L1168 538 L1145 493 L1179 490 Z')
+c.strokeStyle=paper;c.lineWidth=10;c.stroke(pointer);c.fillStyle=ink;c.fill(pointer)
+document.title='Ready'
+</script>

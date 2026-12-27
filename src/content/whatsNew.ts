@@ -11,9 +11,16 @@ export interface WhatsNewEntry {
   items: string[];
 }
 
-export const WHATS_NEW_UPDATED = "24 December 2026";
+export const WHATS_NEW_UPDATED = "27 December 2026";
 
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
+  {
+    date: "27 December 2026",
+    title: "A preview for shared links",
+    items: [
+      "When you share a link to Presswork, apps that show link previews can display a halftone sunset and a short description of the editor.",
+    ],
+  },
   {
     date: "24 December 2026",
     title: "A view from the print shop",
