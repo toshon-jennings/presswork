@@ -14,7 +14,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 | Deploy | Push to `main` → GitHub Actions → GitHub Pages |
 | Local development | `bun install && bun run dev` (http://127.0.0.1:5173) |
 | Build | `bun run build` → `dist/` |
-| Tests | `bun test` — 179 tests across 23 files (run by the Pages deploy workflow) |
+| Tests | `bun test` — 190 tests across 26 files (run by the Pages deploy workflow) |
 
 ### Verified so far
 
@@ -38,9 +38,9 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 
 ### Not yet proven
 
-- No committed `.pub` fixture corpus (a handful of Apache POI samples were used for spot checks), and no comparison against Publisher-exported PDFs. The diff harness has only been run against a PDF that Presswork itself exported.
+- The committed `.pub` fixtures in `tests/fixtures/publisher/` are small files from OfficeIMO (with Publisher-exported PDFs) and Apache POI (without). No wider set of everyday Publisher documents has been compared against Publisher's own PDFs.
 - No real Publisher file with a non-empty master page has been tested; both POI sample masters are empty, so master merging is verified with a synthetic fixture.
-- `bun test` (151 tests across 21 files) covers the import readers, import model and report, tables, pictures, text fit, fonts and PDF font embedding, save in place, the import worker, theme boot and the security checks. No browser test drives import → edit → save/export end to end, and no `.pub` fixture file is committed (only small picture fixtures in `tests/fixtures/`).
+- `bun test` (190 tests across 26 files) covers the import readers, import model and report, tables, pictures, text fit, fonts and PDF font embedding, save in place, the import worker, theme boot and the security checks. `bun run e2e` drives import → edit → save, reopen and export in headless Chrome before each deploy, but only on the start-screen sample `.pub`.
 - No Publisher file with a table has been imported. The grid, the column and row sizes, the cell list and the 0x0F cell separator are checked against synthetic bytes shaped like the implementation. Cell fills and rules are not read.
 - No real EMF, WMF or TIFF has come out of a Publisher file: the TIFF reader is exercised by three libtiff-written files, the WMF reader by one Apache POI metafile and the EMF reader by another POI file, all committed under `tests/fixtures/`. Text and bitmaps inside a WMF or EMF are skipped and named; a hollow brush leaves no fill, as Windows draws it, and a hatched or patterned one is reported as lost because its pattern is not read; PICT is still a placeholder. A decoded picture is drawn at 144 ppi.
 - The report names each known loss and where it is, but it cannot recover the content it reports. A missing font no longer falls back to a generic: the closest shipped family is used and named (step 6, closest-family mapping), and a licensed font file the user loads themselves is painted on screen and embedded in the PDF (13 Dec 2026). One case stays approximate: a bold run in a family the user loaded only as regular draws the regular file, because the browser matches the nearest face.

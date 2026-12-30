@@ -28,7 +28,7 @@ No install. No account. No upload.
 | **Edits** | Multi-page layouts, rich text, pictures, shapes, page setup |
 | **Exports** | PDF (all pages or selected pages, with optional bleed and crop marks), PNG (current page) |
 | **Runs** | 100% in the browser — documents never leave your device |
-| **Tests** | `bun test` — 186 tests across 25 files |
+| **Tests** | `bun test` — 190 tests across 26 files |
 | **Built with** | React 19, TypeScript, Vite 7, jsPDF |
 
 ## The editor
@@ -83,7 +83,7 @@ Open <http://127.0.0.1:5173>.
 ```bash
 bun run build     # type-check + production build into dist/
 bun run preview   # serve the production build locally
-bun test          # unit tests (186 tests across 25 files)
+bun test          # unit tests (190 tests across 26 files)
 ```
 
 ## Checking import fidelity
@@ -152,7 +152,7 @@ Documents are read and rendered locally. There is no backend, no account and no 
 
 ## Status
 
-Usable and deployed, but import fidelity is still the active problem. `bun test` runs 186 tests across 25 files — import readers, model and report, tables, pictures, text fit, fonts, save in place, security and theme boot — and the deploy workflow runs them before each build. Still missing: a real-world `.pub` corpus to compare against Publisher-exported PDFs, and a browser test that drives import, edit, save and export end to end. If a file imports badly, an anonymised copy plus a Publisher-exported PDF is the most useful bug report.
+Usable and deployed, but import fidelity is still the active problem. `bun test` runs 190 tests across 26 files — import readers, model and report, tables, pictures, text fit, fonts, save in place, security and theme boot — and the deploy workflow runs them before each build. It then runs `bun run e2e`, which drives import, edit, save, reopen and export in headless Chrome. Small Publisher files with Publisher-exported PDFs are tracked in `tests/fixtures/publisher/`. Still missing: a wider set of everyday `.pub` files to compare the same way. If a file imports badly, an anonymised copy plus a Publisher-exported PDF is the most useful bug report.
 
 ## Third-party notices
 
