@@ -11,9 +11,17 @@ export interface WhatsNewEntry {
   items: string[];
 }
 
-export const WHATS_NEW_UPDATED = "27 December 2026";
+export const WHATS_NEW_UPDATED = "29 December 2026";
 
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
+  {
+    date: "29 December 2026",
+    title: "Dashed lines look dashed",
+    items: [
+      "Dashed, dotted, and dash-dot lines now show their pattern on the page while you edit, the same as in PDF and PNG files.",
+      "A line with its outline turned off is now hidden on the page. PDF and PNG files already left it out.",
+    ],
+  },
   {
     date: "27 December 2026",
     title: "A preview for shared links",

@@ -25,6 +25,15 @@ test("an outline with no fill strokes the shape and paints nothing inside", () =
   expect(html).not.toMatch(/background:\s*#9b2c1f/);
 });
 
+test("a dashed line draws its dashes, even when the rule is 0 high", () => {
+  const html = markup(
+    shapeObject({ shape: "line", w: 200, h: 0, stroke: { enabled: true, color: "#9b2c1f", width: 2, dash: "dash" } }),
+  );
+  expect(html).toContain("<line ");
+  expect(html).toContain('stroke-dasharray="6 4"');
+  expect(html).toContain("min-height:1px");
+});
+
 test("a frame's bold, italic and underline reach the canvas", () => {
   const obj = textObject({ html: "<p>Title</p>" });
   Object.assign(obj.style, { bold: true, italic: true, underline: true });

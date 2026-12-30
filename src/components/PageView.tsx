@@ -157,8 +157,6 @@ function ObjectView({ doc, obj, fieldCtx, exclusions = [], editing, interactive,
     );
   }
 
-  const isLine = obj.shape === "line";
-
   return (
     <div
       className="obj shape-obj"
@@ -172,33 +170,18 @@ function ObjectView({ doc, obj, fieldCtx, exclusions = [], editing, interactive,
       onPointerDown={(e) => onPointerDown?.(e, obj.id)}
       title={obj.name}
     >
-      {isLine ? (
+      {obj.shape !== "line" && (
         <div
           style={{
             position: "absolute",
-            left: 0,
-            right: 0,
-            top: "50%",
-            height: Math.max(0.75, obj.stroke.width || obj.h || 1),
-            marginTop: -(Math.max(0.75, obj.stroke.width || obj.h || 1) / 2),
-            background: obj.stroke.color,
-            borderRadius: 2,
+            inset: 0,
+            background: fillCss(obj.fill),
+            clipPath: clipPathForShape(obj.shape),
+            borderRadius: obj.shape === "ellipse" ? "50%" : shapeRadius(obj.shape, obj.w, obj.h, obj.radius),
           }}
         />
-      ) : (
-        <>
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: fillCss(obj.fill),
-              clipPath: clipPathForShape(obj.shape),
-              borderRadius: obj.shape === "ellipse" ? "50%" : shapeRadius(obj.shape, obj.w, obj.h, obj.radius),
-            }}
-          />
-          {obj.stroke.enabled && obj.stroke.width > 0 && <ShapeOutline obj={obj} />}
-        </>
       )}
+      {obj.stroke.enabled && obj.stroke.width > 0 && <ShapeOutline obj={obj} />}
     </div>
   );
 }
@@ -211,7 +194,8 @@ function ShapeOutline({ obj }: { obj: ShapeObject }) {
     <svg
       width="100%"
       height="100%"
-      style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      // A rule can be 0 high, and browsers skip an SVG with no height.
+      style={{ position: "absolute", inset: 0, minHeight: 1, overflow: "visible" }}
       fill="none"
       stroke={safeColor(stroke.color)}
       strokeWidth={stroke.width}
@@ -222,6 +206,8 @@ function ShapeOutline({ obj }: { obj: ShapeObject }) {
         <polygon points={points.map(([x, y]) => `${(x / 100) * w},${(y / 100) * h}`).join(" ")} />
       ) : shape === "ellipse" ? (
         <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} />
+      ) : shape === "line" ? (
+        <line x1={0} y1={h / 2} x2={w} y2={h / 2} />
       ) : (
         <rect width={w} height={h} rx={shapeRadius(shape, w, h, obj.radius)} />
       )}
