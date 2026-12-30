@@ -14,7 +14,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 | Deploy | Push to `main` → GitHub Actions → GitHub Pages |
 | Local development | `bun install && bun run dev` (http://127.0.0.1:5173) |
 | Build | `bun run build` → `dist/` |
-| Tests | `bun test` — 190 tests across 26 files (run by the Pages deploy workflow) |
+| Tests | `bun test` and `bun run e2e` (both run by the Pages deploy workflow) |
 
 ### Verified so far
 
@@ -40,7 +40,7 @@ Presswork's editor and exports are usable. The open question is **import fidelit
 
 - The committed `.pub` fixtures in `tests/fixtures/publisher/` are small files from OfficeIMO (with Publisher-exported PDFs) and Apache POI (without). No wider set of everyday Publisher documents has been compared against Publisher's own PDFs.
 - Master pages are checked on two small Publisher files, `MultipleMasters` (two masters applied A/B/A) and `TwoPageMaster` (a left/right pair): each header lands on the right page, 0.13–0.15% from Publisher's PDF. Those masters hold one line of text each; no file with a richer master (pictures, page numbers, backgrounds) has been compared.
-- `bun test` (190 tests across 26 files) covers the import readers, import model and report, tables, pictures, text fit, fonts and PDF font embedding, save in place, the import worker, theme boot and the security checks. `bun run e2e` drives import → edit → save, reopen and export in headless Chrome before each deploy, but only on the start-screen sample `.pub`.
+- `bun test` covers the import readers, import model and report, tables, pictures, text fit, fonts and PDF font embedding, save in place, the import worker, theme boot and the security checks. `bun run e2e` drives import → edit → save, reopen and export in headless Chrome before each deploy, but only on the start-screen sample `.pub`.
 - Tables are checked on small Publisher files only, the largest 3 × 4 cells. No long or table-heavy document, such as a price list or schedule, has been compared.
 - No EMF, TIFF or PICT picture has come out of a Publisher file. WMF has: both Apache POI samples contain WMF clip art and import with no placeholders, but they have no Publisher PDF to compare with. The TIFF reader is exercised by three libtiff-written files and the EMF reader by an Apache POI file, all committed under `tests/fixtures/`. A hollow brush leaves no fill, as Windows draws it, and a hatched or patterned one is reported as lost because its pattern is not read. A decoded picture is drawn at 144 ppi.
 - The report names each known loss and where it is, but it cannot recover the content it reports. A missing font no longer falls back to a generic: the closest shipped family is used and named (step 6, closest-family mapping), and a licensed font file the user loads themselves is painted on screen and embedded in the PDF (13 Dec 2026). One case stays approximate: a bold run in a family the user loaded only as regular draws the regular file, because the browser matches the nearest face.
